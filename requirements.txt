@@ -1,0 +1,35 @@
+# Data Collection
+feedparser
+beautifulsoup4
+requests
+pandas
+numpy
+
+# NLP and Text Processing
+nltk
+textblob
+newspaper3k
+
+# Machine Learning
+scikit-learn
+scipy
+
+# Deep Learning (Optional but recommended)
+torch
+transformers
+
+# Explainability
+shap
+
+# Visualization and Dashboard
+streamlit
+plotly
+matplotlib
+seaborn
+
+# Database
+# sqlite3  (built-in with Python)
+
+# Utilities
+tqdm
+python-dateutil

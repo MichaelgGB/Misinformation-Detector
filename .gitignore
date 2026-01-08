@@ -1,0 +1,253 @@
+# .gitignore for Misinformation Detection Project
+
+# ============================================================================
+# Python
+# ============================================================================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+.env
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Distribution / packaging
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# ============================================================================
+# Data Files (Large datasets should not be in git)
+# ============================================================================
+# Raw collected data
+*.csv
+!sample_data.csv  # Keep a small sample if needed
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Large data directories
+data/
+raw_data/
+collected_data/
+
+# ============================================================================
+# Model Files (Too large for git)
+# ============================================================================
+# Trained models
+models/*.pkl
+models/*.pth
+models/*.h5
+models/*.joblib
+
+# Keep model metadata but not the actual models
+!models/README.md
+!models/.gitkeep
+!models/baseline_results.json
+
+# ============================================================================
+# Feature Files (Generated, can be reproduced)
+# ============================================================================
+features_*/
+features/*.npz
+features/*.npy
+features/*.pkl
+
+# Keep feature metadata
+!features/README.md
+!features/.gitkeep
+!features/metadata.json
+
+# ============================================================================
+# Outputs & Artifacts
+# ============================================================================
+# Explanations and visualizations
+explanations/*.png
+explanations/*.jpg
+explanations/*.pdf
+!explanations/README.md
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# Temporary files
+*.tmp
+*.temp
+temp/
+tmp/
+
+# ============================================================================
+# Jupyter Notebooks
+# ============================================================================
+.ipynb_checkpoints/
+*.ipynb
+
+# Keep example notebooks if you have them
+!examples/*.ipynb
+
+# ============================================================================
+# IDE & Editor Files
+# ============================================================================
+# VSCode
+.vscode/
+*.code-workspace
+
+# PyCharm
+.idea/
+*.iml
+*.iws
+
+# Spyder
+.spyderproject
+.spyproject
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Emacs
+*~
+\#*\#
+.\#*
+
+# ============================================================================
+# OS Generated Files
+# ============================================================================
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# ============================================================================
+# NLTK Data
+# ============================================================================
+nltk_data/
+
+# ============================================================================
+# Streamlit
+# ============================================================================
+.streamlit/secrets.toml
+.streamlit/config.toml
+
+# ============================================================================
+# Testing
+# ============================================================================
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.hypothesis/
+
+# ============================================================================
+# Documentation
+# ============================================================================
+docs/_build/
+site/
+
+# ============================================================================
+# Project Specific
+# ============================================================================
+# Backup files
+*.bak
+*.backup
+backup/
+
+# Archive files (keep originals, not compressed)
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# Large transformer models (downloaded)
+transformers_cache/
+.cache/
+
+# Scraped content
+scraped_articles/
+news_cache/
+
+# Old/deprecated files
+old/
+deprecated/
+archive/
+
+# Personal notes (if any)
+notes.txt
+TODO.txt
+personal_notes/
+
+# Configuration with sensitive data
+config_local.py
+secrets.py
+api_keys.txt
+
+# ============================================================================
+# Keep These Files
+# ============================================================================
+# Important: Use ! to negate ignore for essential files
+
+# Keep README files
+!README.md
+!*/README.md
+
+# Keep requirements
+!requirements.txt
+
+# Keep project proposal
+!*Project_Proposal*.pdf
+
+# Keep example configurations
+!config_example.py
+!.env.example
+
+# Keep sample data (small)
+!sample_articles.csv
+
+# Keep directory structure markers
+!.gitkeep

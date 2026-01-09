@@ -1,0 +1,17 @@
+{
+  "n_samples": 115,
+  "n_features_tfidf": 5000,
+  "n_features_linguistic": 9,
+  "feature_names_linguistic": [
+    "word_count",
+    "avg_word_length",
+    "sentence_count",
+    "avg_sentence_length",
+    "punctuation_density",
+    "question_marks",
+    "exclamation_marks",
+    "capital_ratio",
+    "title_length"
+  ],
+  "has_transformers": true
+}

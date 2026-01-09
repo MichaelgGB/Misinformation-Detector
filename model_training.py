@@ -404,8 +404,8 @@ def train_all_models(features_dir='features/', output_dir='models/'):
     
     # Load data
     logger.info("Loading features...")
-    X_classical = load_npz(f'{features_dir}classical_features.npz')
-    y = np.load(f'{features_dir}labels.npy')
+    X_classical = load_npz(f'{features_dir}/classical_features.npz')
+    y = np.load(f'{features_dir}/labels.npy')
     
     logger.info(f"   Classical features shape: {X_classical.shape}")
     logger.info(f"   Labels: {len(y)} (Credible: {sum(y==0)}, Suspicious: {sum(y==1)})")

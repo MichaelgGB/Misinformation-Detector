@@ -201,6 +201,9 @@ class PipelineOrchestrator:
             logger.error("❌ No collected data available!")
             return False
         
+        # Get list of preprocessed files before running
+        existing_files = set(glob.glob("preprocessed_data_*.csv"))
+        
         success, output = self.run_command(
             [sys.executable, 'preprocessing.py', self.artifacts['collected_data']],
             "Preprocessing & Weak Supervision"
@@ -209,14 +212,27 @@ class PipelineOrchestrator:
         if not success:
             return False
         
-        # Find the preprocessed file
-        preprocessed_files = glob.glob(f"preprocessed_data_*.csv")
-        if preprocessed_files:
-            # Get the most recent one
-            self.artifacts['preprocessed_data'] = max(preprocessed_files, key=os.path.getctime)
+        # Get new files after running
+        current_files = set(glob.glob("preprocessed_data_*.csv"))
+        new_files = current_files - existing_files
+        
+        if new_files:
+            # Use the newly created file
+            self.artifacts['preprocessed_data'] = list(new_files)[0]
             logger.info(f"📄 Preprocessed data: {self.artifacts['preprocessed_data']}")
-            
-            # Log statistics
+        else:
+            # Fallback: get the most recent one
+            preprocessed_files = list(current_files)
+            if preprocessed_files:
+                self.artifacts['preprocessed_data'] = max(preprocessed_files, key=os.path.getctime)
+                logger.info(f"📄 Preprocessed data: {self.artifacts['preprocessed_data']}")
+            else:
+                logger.error("❌ No preprocessed data file found!")
+                logger.error("   Check if preprocessing.py completed successfully")
+                return False
+        
+        # Log statistics
+        try:
             import pandas as pd
             df = pd.read_csv(self.artifacts['preprocessed_data'])
             logger.info(f"   Articles after preprocessing: {len(df)}")
@@ -225,11 +241,10 @@ class PipelineOrchestrator:
                 suspicious = (df['weak_label']==1).sum()
                 logger.info(f"   Credible: {credible}")
                 logger.info(f"   Suspicious: {suspicious}")
-            
-            return True
-        else:
-            logger.error("❌ No preprocessed data file found!")
-            return False
+        except Exception as e:
+            logger.warning(f"Could not read preprocessed file: {e}")
+        
+        return True
     
     def stage_3_feature_engineering(self, use_transformers=True):
         """Stage 3: Extract features."""
@@ -240,6 +255,9 @@ class PipelineOrchestrator:
         if not self.artifacts['preprocessed_data']:
             logger.error("❌ No preprocessed data available!")
             return False
+        
+        # Get list of feature directories before running
+        existing_dirs = set(glob.glob("features_*"))
         
         command = [sys.executable, 'feature_engineering.py', self.artifacts['preprocessed_data']]
         if not use_transformers:
@@ -253,26 +271,39 @@ class PipelineOrchestrator:
         if not success:
             return False
         
-        # Find the features directory
-        feature_dirs = glob.glob("features_*")
-        if feature_dirs:
-            self.artifacts['features_dir'] = max(feature_dirs, key=os.path.getctime)
+        # Get new directories after running
+        current_dirs = set(glob.glob("features_*"))
+        new_dirs = current_dirs - existing_dirs
+        
+        if new_dirs:
+            # Use the newly created directory
+            self.artifacts['features_dir'] = list(new_dirs)[0]
             logger.info(f"📁 Features directory: {self.artifacts['features_dir']}")
-            
-            # Log feature info
-            metadata_file = os.path.join(self.artifacts['features_dir'], 'metadata.json')
-            if os.path.exists(metadata_file):
+        else:
+            # Fallback: get the most recent one
+            feature_dirs = list(current_dirs)
+            if feature_dirs:
+                self.artifacts['features_dir'] = max(feature_dirs, key=os.path.getctime)
+                logger.info(f"📁 Features directory: {self.artifacts['features_dir']}")
+            else:
+                logger.error("❌ No features directory found!")
+                logger.error("   Check if feature_engineering.py completed successfully")
+                return False
+        
+        # Log feature info
+        metadata_file = os.path.join(self.artifacts['features_dir'], 'metadata.json')
+        if os.path.exists(metadata_file):
+            try:
                 with open(metadata_file, 'r') as f:
                     metadata = json.load(f)
                     logger.info(f"   Samples: {metadata.get('n_samples', 'N/A')}")
                     logger.info(f"   TF-IDF features: {metadata.get('n_features_tfidf', 'N/A')}")
                     logger.info(f"   Linguistic features: {metadata.get('n_features_linguistic', 'N/A')}")
                     logger.info(f"   Has transformers: {metadata.get('has_transformers', False)}")
-            
-            return True
-        else:
-            logger.error("❌ No features directory found!")
-            return False
+            except Exception as e:
+                logger.warning(f"Could not read metadata: {e}")
+        
+        return True
     
     def stage_4_model_training(self):
         """Stage 4: Train models."""

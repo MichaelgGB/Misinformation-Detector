@@ -1,340 +1,313 @@
-# Misinformation Detection System - Setup Guide
+# 🎯 Complete Workflow - Database-Backed Collection
 
-## 📋 Requirements
+## 📊 How It Works Now
 
-### Python Version
-- Python 3.8 or higher
+### Data Collection Strategy
 
-### Core Dependencies
-
-```txt
-# requirements.txt
-
-# Data Collection
-feedparser==6.0.10
-beautifulsoup4==4.12.2
-requests==2.31.0
-pandas==2.1.0
-numpy==1.24.3
-
-# NLP and Text Processing
-nltk==3.8.1
-textblob==0.17.1
-newspaper3k==0.2.8
-
-# Machine Learning
-scikit-learn==1.3.0
-scipy==1.11.2
-
-# Deep Learning (Optional but recommended)
-torch==2.0.1
-transformers==4.33.0
-
-# Explainability
-shap==0.42.1
-
-# Visualization and Dashboard
-streamlit==1.26.0
-plotly==5.16.1
-matplotlib==3.7.2
-seaborn==0.12.2
-
-# Database
-sqlite3  # (built-in with Python)
-
-# Utilities
-tqdm==4.66.1
-python-dateutil==2.8.2
+```
+┌─────────────────────────────────────────────────────────┐
+│                    DATA COLLECTION                       │
+│                                                          │
+│  1. Scrape RSS Feeds → New Articles                     │
+│  2. Check Database → Skip Duplicates                    │
+│  3. Save New Articles → Database                        │
+│  4. Export ALL Articles → CSV File                      │
+│                                                          │
+│  Result: kenyan_news_dataset_20250107_143022.csv       │
+│          (Contains EVERYTHING from database)            │
+└─────────────────────────────────────────────────────────┘
 ```
 
-## 🚀 Installation Steps
+## 🔄 Complete Workflow
 
-### 1. Clone or Download the Project
-
+### Run 1: Initial Collection
 ```bash
-# Create project directory
-mkdir misinformation-detector
-cd misinformation-detector
+python data_collection.py
 ```
 
-### 2. Create Virtual Environment
+**What Happens:**
+```
+Phase 1: Collecting New Articles
+   ✅ Collected 150 NEW articles
+   ✅ Saved to database
 
+Phase 2: Exporting Complete Dataset
+   ✅ Retrieved 150 articles from database
+   ✅ Created: kenyan_news_dataset_20250107_100000.csv (150 articles)
+   ✅ Updated: kenyan_news_master.csv (150 articles)
+```
+
+### Run 2: Add More Data
 ```bash
-# Create virtual environment
-python -m venv venv
-
-# Activate (Windows)
-venv\Scripts\activate
-
-# Activate (Mac/Linux)
-source venv/bin/activate
+python data_collection.py
 ```
 
-### 3. Install Dependencies
+**What Happens:**
+```
+Phase 1: Collecting New Articles
+   ✅ Collected 85 NEW articles
+   ✅ Total in database: 235 articles
 
+Phase 2: Exporting Complete Dataset
+   ✅ Retrieved 235 articles from database
+   ✅ Created: kenyan_news_dataset_20250107_140000.csv (235 articles)
+   ✅ Updated: kenyan_news_master.csv (235 articles)
+```
+
+### Run 3: Train Models
 ```bash
-# Install all requirements
-pip install -r requirements.txt
-
-# Download NLTK data
-python -c "import nltk; nltk.download('punkt'); nltk.download('stopwords'); nltk.download('wordnet'); nltk.download('averaged_perceptron_tagger')"
+python run_pipeline.py
 ```
 
-### 4. Project Structure
+**What Happens:**
+```
+Stage 1: Data Collection
+   ✅ Found: kenyan_news_dataset_20250107_140000.csv
+   ✅ Using ALL 235 articles
+
+Stage 2-5: Preprocessing → Features → Training → Explanations
+   ✅ Trains on complete dataset (235 articles)
+
+Cleanup:
+   🗑️ Deletes: kenyan_news_dataset_20250107_140000.csv
+   🗑️ Deletes: preprocessed_data_*.csv
+   🗑️ Deletes: features_*/
+   ✅ Keeps: news_articles.db (235 articles safe!)
+   ✅ Keeps: kenyan_news_master.csv (latest export)
+   ✅ Keeps: models/
+```
+
+### Run 4: Collect Even More
+```bash
+python data_collection.py
+```
+
+**What Happens:**
+```
+Phase 1: Collecting New Articles
+   ✅ Collected 120 NEW articles
+   ✅ Total in database: 355 articles
+
+Phase 2: Exporting Complete Dataset
+   ✅ Retrieved 355 articles from database
+   ✅ Created: kenyan_news_dataset_20250107_180000.csv (355 articles)
+   ✅ Updated: kenyan_news_master.csv (355 articles)
+```
+
+### Run 5: Retrain with More Data
+```bash
+python run_pipeline.py
+```
+
+**What Happens:**
+```
+Stage 1: Data Collection
+   ✅ Found: kenyan_news_dataset_20250107_180000.csv
+   ✅ Using ALL 355 articles (better models!)
+```
+
+## 🎯 Key Benefits
+
+### 1. **No Data Loss**
+- ✅ All articles stored in `news_articles.db`
+- ✅ Can regenerate CSV anytime
+- ✅ Cleanup safe (data in database)
+
+### 2. **Always Complete Dataset**
+- ✅ Every export contains ALL articles
+- ✅ Train on entire dataset every time
+- ✅ Models improve as dataset grows
+
+### 3. **Efficient**
+- ✅ Never re-scrapes same article
+- ✅ Database prevents duplicates
+- ✅ Fast exports from database
+
+### 4. **Flexible**
+- ✅ Keep collecting data anytime
+- ✅ Retrain whenever you want
+- ✅ Dataset grows automatically
+
+## 📁 File System
+
+### What You'll See
 
 ```
-misinformation-detector/
+project/
+├── news_articles.db                    # Master database (ALL articles)
 │
-├── data_collection.py          # Script 1: Data collection from RSS feeds
-├── preprocessing.py            # Script 2: Data preprocessing & weak supervision
-├── feature_engineering.py      # Script 3: Feature extraction
-├── model_training.py           # Script 4: Model training
-├── explainability.py           # Script 5: SHAP explanations
-├── dashboard.py                # Script 6: Streamlit dashboard
-├── requirements.txt            # Dependencies
+├── kenyan_news_master.csv              # Latest complete export
 │
-├── data/                       # Raw collected data
-├── features/                   # Extracted features
-├── models/                     # Trained models
-├── explanations/               # SHAP visualizations
-└── logs/                       # Log files
+├── kenyan_news_dataset_20250107_100000.csv  # Run 1 export (deleted after training)
+├── kenyan_news_dataset_20250107_140000.csv  # Run 2 export (deleted after training)
+├── kenyan_news_dataset_20250107_180000.csv  # Run 3 export (active)
+│
+├── models/                              # Trained models (kept)
+├── logs/                                # All logs (kept)
+└── explanations/                        # SHAP viz (kept)
 ```
 
-## 📝 Usage Guide
+### After Cleanup
 
-### Step 1: Collect Data
+```
+project/
+├── news_articles.db              # ✅ KEPT (355 articles)
+├── kenyan_news_master.csv        # ✅ KEPT (latest export)
+├── models/                        # ✅ KEPT
+├── logs/                          # ✅ KEPT
+└── explanations/                  # ✅ KEPT
 
+(All intermediate files cleaned up ✨)
+```
+
+## 💡 Usage Patterns
+
+### Pattern 1: Daily Collection
 ```bash
-# Run data collection
+# Morning: Collect new articles
 python data_collection.py
 
-# Choose option:
-# 1. Quick daily collection
-# 2. Batch collection over multiple days
-# 3. Single collection now
-
-# Output: kenyan_news_dataset_YYYYMMDD_HHMMSS.csv
+# Evening: Train models
+python run_pipeline.py
 ```
 
-**Expected Output**: 500-2000 articles from Kenyan news sources
-
-### Step 2: Preprocess Data
-
+### Pattern 2: Batch Collection
 ```bash
-# Run preprocessing
-python preprocessing.py kenyan_news_dataset_20250106_120000.csv
+# Day 1-7: Just collect data
+python data_collection.py  # Run daily
 
-# Output: preprocessed_data_YYYYMMDD_HHMMSS.csv
+# Day 7: Train on everything
+python run_pipeline.py
 ```
 
-**What it does**:
-- Cleans text data
-- Applies weak supervision labeling
-- Extracts linguistic features
-
-### Step 3: Extract Features
-
+### Pattern 3: On-Demand
 ```bash
-# Run feature engineering
-python feature_engineering.py preprocessed_data_20250106_123000.csv
-
-# For faster processing without transformers:
-python feature_engineering.py preprocessed_data_20250106_123000.csv --no-transformers
-
-# Output directory: features_YYYYMMDD_HHMMSS/
-```
-
-**What it creates**:
-- TF-IDF features
-- Linguistic features
-- DistilBERT embeddings (if enabled)
-
-### Step 4: Train Models
-
-```bash
-# Run model training
-python model_training.py features_20250106_125000/
-
-# Output directory: models/
-```
-
-**Models trained**:
-- Logistic Regression
-- SVM
-- Random Forest
-- Hybrid FFNN (if PyTorch available)
-
-### Step 5: Generate Explanations
-
-```bash
-# Generate SHAP explanations
-python explainability.py models/ features_20250106_125000/
-
-# Output directory: explanations/
-```
-
-**Outputs**:
-- SHAP summary plots
-- Feature importance visualizations
-- SHAP values for analysis
-
-### Step 6: Launch Dashboard
-
-```bash
-# Run the interactive dashboard
-streamlit run dashboard.py
-```
-
-**Dashboard Features**:
-- Model performance comparison
-- Live article checking
-- Dataset analytics
-- Visualization
-
-## 🎯 Quick Start (All Steps)
-
-```bash
-# 1. Collect data
+# Whenever you want more data
 python data_collection.py
-# Select option 3 (single collection)
 
-# 2. Preprocess (replace with your actual filename)
-python preprocessing.py kenyan_news_single_20250106_120000.csv
-
-# 3. Extract features (use the output from step 2)
-python feature_engineering.py preprocessed_data_20250106_122000.csv
-
-# 4. Train models (use the output directory from step 3)
-python model_training.py features_20250106_124000/
-
-# 5. Generate explanations
-python explainability.py models/ features_20250106_124000/
-
-# 6. Launch dashboard
-streamlit run dashboard.py
+# When dataset is big enough
+python run_pipeline.py
 ```
 
-## ⚙️ Configuration Options
+## 🔍 Monitoring Progress
 
-### Data Collection
-
-Edit `data_collection.py` to modify:
-- `RSS_FEEDS`: Add/remove news sources
-- `MIN_TEXT_LENGTH`: Minimum article length (default: 300)
-- `MAX_ENTRIES_PER_FEED`: Articles per source (default: 50)
-- `SLEEP_TIME`: Delay between requests (default: 1.5s)
-
-### Weak Supervision
-
-Edit `preprocessing.py` to customize:
-- `trusted_sources`: List of credible sources
-- `sensational_words`: Keywords indicating sensationalism
-- `emotional_words`: Emotional manipulation indicators
-
-### Feature Engineering
-
-Edit `feature_engineering.py` to adjust:
-- `max_features`: TF-IDF vocabulary size (default: 5000)
-- `ngram_range`: N-gram range (default: 1-3)
-- Model name for embeddings (default: distilbert-base-uncased)
-
-### Model Training
-
-Edit `model_training.py` to tune:
-- Model hyperparameters
-- Train-test split ratio
-- Cross-validation settings
-
-## 🐛 Troubleshooting
-
-### Issue: "NLTK data not found"
-```bash
-python -c "import nltk; nltk.download('all')"
-```
-
-### Issue: "Newspaper3k extraction failed"
-- This is normal for some sites
-- The script will fall back to BeautifulSoup
-- Most articles will still be extracted successfully
-
-### Issue: "PyTorch not available"
-- Hybrid FFNN will be skipped
-- Baseline models will still train
-- To enable: `pip install torch`
-
-### Issue: "SHAP taking too long"
-- Reduce sample size in `explainability.py`
-- Use Tree explainer for Random Forest (faster)
-- Skip SHAP for SVM (slowest)
-
-### Issue: "Out of memory during embedding extraction"
-- Reduce batch size in `feature_engineering.py`
-- Process fewer articles
-- Use --no-transformers flag
-
-## 📊 Expected Results
-
-After running the full pipeline, you should have:
-
-1. **Dataset**: 500-2000 Kenyan news articles
-2. **Models**: 3-4 trained classifiers
-3. **Accuracy**: 75-85% on validation set
-4. **F1-Score**: 0.70-0.80
-5. **Explanations**: SHAP visualizations for each model
-6. **Dashboard**: Interactive web interface
-
-## 🔍 Testing Individual Components
-
-### Test data collection:
+### Check Database Size
 ```python
-from data_collection import collect_recent_articles, ArticleDatabase
-db = ArticleDatabase()
-articles = collect_recent_articles(db, "test_run")
-print(f"Collected {len(articles)} articles")
+import sqlite3
+conn = sqlite3.connect('news_articles.db')
+cursor = conn.cursor()
+
+cursor.execute("SELECT COUNT(*) FROM articles")
+total = cursor.fetchone()[0]
+print(f"Total articles in database: {total}")
+
+cursor.execute("""
+    SELECT source_name, COUNT(*) 
+    FROM articles 
+    GROUP BY source_name 
+    ORDER BY COUNT(*) DESC
+""")
+for source, count in cursor.fetchall():
+    print(f"  {source}: {count}")
+
+conn.close()
 ```
 
-### Test preprocessing:
+### Check Latest Export
 ```python
-from preprocessing import WeakSupervisionLabeler
 import pandas as pd
+import glob
 
-df = pd.read_csv("your_data.csv")
-labeler = WeakSupervisionLabeler()
-df_labeled = labeler.apply_labeling_functions(df)
-print(df_labeled['weak_label'].value_counts())
+# Find latest dataset
+files = glob.glob("kenyan_news_dataset_*.csv")
+if files:
+    latest = max(files, key=lambda x: x.split('_')[-1])
+    df = pd.read_csv(latest)
+    print(f"Latest export: {latest}")
+    print(f"Articles: {len(df)}")
+    print(f"Sources: {df['source_name'].nunique()}")
 ```
 
-### Test prediction:
-```python
-import pickle
-from scipy.sparse import load_npz
+## 📊 Growth Tracking
 
-# Load model
-with open('models/logistic_regression.pkl', 'rb') as f:
-    model = pickle.load(f)
+### Example Growth Pattern
 
-# Load features
-X = load_npz('features/classical_features.npz')
+| Day | Collection | DB Total | Export File | Training |
+|-----|-----------|----------|-------------|----------|
+| 1 | 150 new | 150 | dataset_100000.csv (150) | ❌ Too small |
+| 2 | 85 new | 235 | dataset_140000.csv (235) | ❌ Still small |
+| 3 | 120 new | 355 | dataset_180000.csv (355) | ✅ Train! |
+| 4 | 95 new | 450 | dataset_200000.csv (450) | ✅ Better! |
+| 5 | 110 new | 560 | dataset_220000.csv (560) | ✅ Even better! |
 
-# Predict
-predictions = model.predict(X[:5])
-print(predictions)
+## 🎓 Best Practices
+
+### 1. Collect First, Train Later
+```bash
+# Build up dataset over several days
+python data_collection.py  # Day 1
+python data_collection.py  # Day 2
+python data_collection.py  # Day 3
+
+# Then train when you have enough
+python run_pipeline.py
 ```
 
-## 📚 Additional Resources
+### 2. Regular Collection
+```bash
+# Set up scheduled task (Windows) or cron (Linux)
+# Run every 12 hours
+python data_collection.py
+```
 
-- [Project Documentation](PROJECT_PROPOSAL.pdf)
-- [SHAP Documentation](https://shap.readthedocs.io/)
-- [Streamlit Documentation](https://docs.streamlit.io/)
-- [Scikit-learn Documentation](https://scikit-learn.org/)
+### 3. Periodic Retraining
+```bash
+# Retrain weekly with accumulated data
+python run_pipeline.py
+```
 
-## 👥 Support
+## 🚨 Recovery
 
-For issues or questions:
-1. Check the troubleshooting section
-2. Review error logs in `logs/` directory
-3. Contact team members (see About page in dashboard)
+### If You Accidentally Delete Everything
 
-## 📄 License
+```bash
+# Database still has all your data!
+python data_collection.py
 
-This project is for educational purposes as part of Group 13's coursework.
+# This will:
+# 1. Collect 0 new articles (everything is duplicate)
+# 2. Export EVERYTHING from database
+# 3. Create new CSV with all your data
+
+# Result: Data restored! ✅
+```
+
+## 🎉 Summary
+
+### How It Works
+1. **Collection** → Saves new articles to database
+2. **Export** → Creates CSV with EVERYTHING from database
+3. **Training** → Uses complete dataset
+4. **Cleanup** → Deletes CSV (data safe in database)
+5. **Repeat** → Next collection exports complete dataset again
+
+### Why It's Better
+- ✅ Never lose data
+- ✅ Always train on complete dataset
+- ✅ Efficient (no re-scraping)
+- ✅ Safe cleanup
+- ✅ Easy recovery
+
+### Your Workflow
+```bash
+# Collect data (anytime, as often as you want)
+python data_collection.py
+
+# Train models (when dataset is big enough)
+python run_pipeline.py
+
+# Launch dashboard (anytime)
+streamlit run dashboard.py
+```
+
+**That's it! Simple and bulletproof.** 🚀

@@ -86,13 +86,13 @@ class PipelineOrchestrator:
                 logger.info(f"\nOutput:\n{result.stdout}")
             
             stage_duration = time.time() - stage_start
-            logger.info(f"\n✅ {description} completed successfully!")
+            logger.info(f"\n[SUCCESS] {description} completed successfully!")
             logger.info(f"Duration: {stage_duration:.1f} seconds")
             
             return True, result.stdout
             
         except subprocess.CalledProcessError as e:
-            logger.error(f"\n❌ {description} failed!")
+            logger.error(f"\n[FAILED] {description} failed!")
             logger.error(f"Error code: {e.returncode}")
             if e.stdout:
                 logger.error(f"Output:\n{e.stdout}")
@@ -100,14 +100,14 @@ class PipelineOrchestrator:
                 logger.error(f"Error:\n{e.stderr}")
             return False, None
         except Exception as e:
-            logger.error(f"\n❌ Unexpected error in {description}: {e}")
+            logger.error(f"\n[ERROR] Unexpected error in {description}: {e}")
             return False, None
     
     def stage_1_data_collection(self):
         """Stage 1: Collect news articles or use existing dataset."""
-        logger.info("\n" + "🔹"*35)
+        logger.info("\n" + "[*]"*35)
         logger.info("STAGE 1: DATA COLLECTION")
-        logger.info("🔹"*35)
+        logger.info("[*]"*35)
         
         # First, check if we already have a recent dataset
         csv_files = glob.glob("kenyan_news_dataset_*.csv")
@@ -120,12 +120,12 @@ class PipelineOrchestrator:
             file_age = time.time() - os.path.getctime(latest_file)
             hours_old = file_age / 3600
             
-            logger.info(f"📄 Found existing dataset: {latest_file}")
+            logger.info(f"[FILE] Found existing dataset: {latest_file}")
             logger.info(f"   Age: {hours_old:.1f} hours old")
             
             # If recent, ask to use it
             if hours_old < 1:
-                logger.info("\n⚠️  Recent dataset found. Skip collection? (recommended)")
+                logger.info("\n[INFO] Recent dataset found. Skip collection? (recommended)")
                 logger.info("   Using existing dataset...")
                 self.artifacts['collected_data'] = latest_file
                 
@@ -137,7 +137,7 @@ class PipelineOrchestrator:
                 logger.info(f"   Total words: {df['word_count'].sum():,}")
                 
                 if len(df) < 10:
-                    logger.error(f"\n❌ Dataset too small ({len(df)} articles)")
+                    logger.error(f"\n[ERROR] Dataset too small ({len(df)} articles)")
                     logger.error("   Need at least 10 articles for training")
                     logger.error("   Run: python data_collection.py")
                     return False
@@ -159,9 +159,9 @@ class PipelineOrchestrator:
             # Check if we have any dataset file we can use
             csv_files = glob.glob("kenyan_news_dataset_*.csv")
             if csv_files:
-                logger.warning("\n⚠️  Collection failed but found existing dataset")
+                logger.warning("\n[WARNING] Collection failed but found existing dataset")
                 latest_file = max(csv_files, key=os.path.getctime)
-                logger.info(f"📄 Using: {latest_file}")
+                logger.info(f"[FILE] Using: {latest_file}")
                 self.artifacts['collected_data'] = latest_file
                 return True
             return False
@@ -172,7 +172,7 @@ class PipelineOrchestrator:
         if csv_files:
             latest_file = max(csv_files, key=os.path.getctime)
             self.artifacts['collected_data'] = latest_file
-            logger.info(f"📄 Using dataset: {self.artifacts['collected_data']}")
+            logger.info(f"[FILE] Using dataset: {self.artifacts['collected_data']}")
             
             # Log statistics
             import pandas as pd
@@ -182,23 +182,23 @@ class PipelineOrchestrator:
             logger.info(f"   Total words: {df['word_count'].sum():,}")
             
             if len(df) < 10:
-                logger.error(f"\n❌ Dataset too small ({len(df)} articles)")
+                logger.error(f"\n[ERROR] Dataset too small ({len(df)} articles)")
                 logger.error("   Need at least 10 articles for training")
                 return False
             
             return True
         else:
-            logger.error("❌ No dataset file found!")
+            logger.error("[ERROR] No dataset file found!")
             return False
     
     def stage_2_preprocessing(self):
         """Stage 2: Preprocess data and apply weak supervision."""
-        logger.info("\n" + "🔹"*35)
+        logger.info("\n" + "[*]"*35)
         logger.info("STAGE 2: PREPROCESSING & LABELING")
-        logger.info("🔹"*35)
+        logger.info("[*]"*35)
         
         if not self.artifacts['collected_data']:
-            logger.error("❌ No collected data available!")
+            logger.error("[ERROR] No collected data available!")
             return False
         
         # Get list of preprocessed files before running
@@ -219,15 +219,15 @@ class PipelineOrchestrator:
         if new_files:
             # Use the newly created file
             self.artifacts['preprocessed_data'] = list(new_files)[0]
-            logger.info(f"📄 Preprocessed data: {self.artifacts['preprocessed_data']}")
+            logger.info(f"[FILE] Preprocessed data: {self.artifacts['preprocessed_data']}")
         else:
             # Fallback: get the most recent one
             preprocessed_files = list(current_files)
             if preprocessed_files:
                 self.artifacts['preprocessed_data'] = max(preprocessed_files, key=os.path.getctime)
-                logger.info(f"📄 Preprocessed data: {self.artifacts['preprocessed_data']}")
+                logger.info(f"[FILE] Preprocessed data: {self.artifacts['preprocessed_data']}")
             else:
-                logger.error("❌ No preprocessed data file found!")
+                logger.error("[ERROR] No preprocessed data file found!")
                 logger.error("   Check if preprocessing.py completed successfully")
                 return False
         
@@ -248,12 +248,12 @@ class PipelineOrchestrator:
     
     def stage_3_feature_engineering(self, use_transformers=True):
         """Stage 3: Extract features."""
-        logger.info("\n" + "🔹"*35)
+        logger.info("\n" + "[*]"*35)
         logger.info("STAGE 3: FEATURE ENGINEERING")
-        logger.info("🔹"*35)
+        logger.info("[*]"*35)
         
         if not self.artifacts['preprocessed_data']:
-            logger.error("❌ No preprocessed data available!")
+            logger.error("[ERROR] No preprocessed data available!")
             return False
         
         # Get list of feature directories before running
@@ -284,9 +284,9 @@ class PipelineOrchestrator:
             feature_dirs = list(current_dirs)
             if feature_dirs:
                 self.artifacts['features_dir'] = max(feature_dirs, key=os.path.getctime)
-                logger.info(f"📁 Features directory: {self.artifacts['features_dir']}")
+                logger.info(f"[DIR] Features directory: {self.artifacts['features_dir']}")
             else:
-                logger.error("❌ No features directory found!")
+                logger.error("[ERROR] No features directory found!")
                 logger.error("   Check if feature_engineering.py completed successfully")
                 return False
         
@@ -307,12 +307,12 @@ class PipelineOrchestrator:
     
     def stage_4_model_training(self):
         """Stage 4: Train models."""
-        logger.info("\n" + "🔹"*35)
+        logger.info("\n" + "[*]"*35)
         logger.info("STAGE 4: MODEL TRAINING")
-        logger.info("🔹"*35)
+        logger.info("[*]"*35)
         
         if not self.artifacts['features_dir']:
-            logger.error("❌ No features directory available!")
+            logger.error("[ERROR] No features directory available!")
             return False
         
         success, output = self.run_command(
@@ -331,24 +331,24 @@ class PipelineOrchestrator:
                 logger.info(f"   - {os.path.basename(model_file)}")
             return True
         else:
-            logger.error("❌ No model files found!")
+            logger.error("[ERROR] No model files found!")
             return False
     
     def stage_5_explainability(self):
         """Stage 5: Generate SHAP explanations (optional)."""
-        logger.info("\n" + "🔹"*35)
+        logger.info("\n" + "[*]"*35)
         logger.info("STAGE 5: EXPLAINABILITY (OPTIONAL)")
-        logger.info("🔹"*35)
+        logger.info("[*]"*35)
         
         if not self.artifacts['features_dir']:
-            logger.error("❌ No features directory available!")
-            return False
+            logger.error("[ERROR] No features directory available!")
+            return None
         
         # Check if SHAP is installed
         try:
             import shap
         except ImportError:
-            logger.warning("⚠️  SHAP not installed. Skipping explainability stage.")
+            logger.warning("[WARNING] SHAP not installed. Skipping explainability stage.")
             logger.info("   Install with: pip install shap")
             return True  # Not critical, return True to continue
         
@@ -359,17 +359,17 @@ class PipelineOrchestrator:
         
         if success:
             explanation_files = glob.glob('explanations/*.png')
-            logger.info(f"📊 Explanations generated: {len(explanation_files)}")
+            logger.info(f"[INFO] Explanations generated: {len(explanation_files)}")
         else:
-            logger.warning("⚠️  Explainability stage failed, but continuing...")
+            logger.warning("[WARNING] Explainability stage failed, but continuing...")
         
         return True  # Non-critical, don't fail pipeline
     
     def cleanup_artifacts(self):
         """Clean up intermediate files after successful pipeline run."""
-        logger.info("\n" + "🔹"*35)
+        logger.info("\n" + "[*]"*35)
         logger.info("CLEANUP: REMOVING INTERMEDIATE FILES")
-        logger.info("🔹"*35)
+        logger.info("[*]"*35)
         
         if not self.cleanup:
             logger.info("⏭️  Cleanup disabled. Keeping all intermediate files.")
@@ -398,7 +398,7 @@ class PipelineOrchestrator:
                 os.remove(file_path)
                 logger.info(f"🗑️  Deleted: {file_path}")
             except Exception as e:
-                logger.warning(f"⚠️  Could not delete {file_path}: {e}")
+                logger.warning(f"[WARNING] Could not delete {file_path}: {e}")
         
         # Delete directories
         for dir_path in dirs_to_delete:
@@ -406,9 +406,9 @@ class PipelineOrchestrator:
                 shutil.rmtree(dir_path)
                 logger.info(f"🗑️  Deleted directory: {dir_path}")
             except Exception as e:
-                logger.warning(f"⚠️  Could not delete {dir_path}: {e}")
+                logger.warning(f"[WARNING] Could not delete {dir_path}: {e}")
         
-        logger.info("\n✅ Cleanup completed!")
+        logger.info("\n[SUCCESS] Cleanup completed!")
         logger.info("📌 Kept: news_articles.db (contains all data)")
         logger.info("📌 Kept: kenyan_news_master.csv (latest export)")
         logger.info("📌 Kept: models/ (trained models)")
@@ -434,7 +434,7 @@ class PipelineOrchestrator:
         with open(manifest_file, 'w', encoding='utf-8') as f:
             json.dump(manifest, f, indent=2)
         
-        logger.info(f"\n📋 Session manifest saved: {manifest_file}")
+        logger.info(f"\n[LOG] Session manifest saved: {manifest_file}")
         return manifest_file
     
     def run_pipeline(self, use_transformers=True, skip_explainability=False, skip_collection=False):
@@ -463,9 +463,9 @@ class PipelineOrchestrator:
             if csv_files:
                 latest_file = max(csv_files, key=os.path.getctime)
                 self.artifacts['collected_data'] = latest_file
-                logger.info(f"📄 Using: {latest_file}")
+                logger.info(f"[FILE] Using: {latest_file}")
             else:
-                logger.error("❌ No dataset found! Run: python data_collection.py")
+                logger.error("[ERROR] No dataset found! Run: python data_collection.py")
                 return False
         
         stages.extend([
@@ -483,13 +483,13 @@ class PipelineOrchestrator:
             
             if not success and stage_name != "Explainability":
                 logger.error(f"\n{'='*70}")
-                logger.error(f"❌ PIPELINE FAILED AT: {stage_name}")
+                logger.error(f"[ERROR] PIPELINE FAILED AT: {stage_name}")
                 logger.error(f"{'='*70}")
                 
                 self.end_time = datetime.now()
                 self.create_session_manifest(success=False)
                 
-                logger.info(f"\n📋 Check logs for details: {log_file}")
+                logger.info(f"\n[LOG] Check logs for details: {log_file}")
                 return False
         
         # All stages completed successfully
@@ -497,7 +497,7 @@ class PipelineOrchestrator:
         duration = (self.end_time - self.start_time).total_seconds()
         
         logger.info(f"\n{'='*70}")
-        logger.info(f"✅ PIPELINE COMPLETED SUCCESSFULLY!")
+        logger.info(f"[SUCCESS] PIPELINE COMPLETED SUCCESSFULLY!")
         logger.info(f"{'='*70}")
         logger.info(f"Total Duration: {duration/60:.1f} minutes ({duration:.0f} seconds)")
         logger.info(f"End Time: {self.end_time.strftime('%Y-%m-%d %H:%M:%S')}")
@@ -528,7 +528,7 @@ class PipelineOrchestrator:
     
     def print_summary(self):
         """Print pipeline summary."""
-        logger.info(f"\n📊 PIPELINE SUMMARY")
+        logger.info(f"\n[SUMMARY] PIPELINE SUMMARY")
         logger.info(f"{'='*70}")
         
         # Check models directory

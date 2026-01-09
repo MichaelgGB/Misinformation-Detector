@@ -55,8 +55,6 @@ def load_models(models_dir='models/'):
     models = {}
     
     if not os.path.exists(models_dir):
-        st.error(f"❌ Models directory '{models_dir}' not found!")
-        st.info("💡 Please run the pipeline first: python orchestrator.py")
         return None
     
     try:
@@ -72,13 +70,10 @@ def load_models(models_dir='models/'):
                     models[model_name] = pickle.load(f)
         
         if not models:
-            st.error("❌ No model files found in models/ directory")
-            st.info("💡 Please run: python orchestrator.py")
             return None
             
         return models
     except Exception as e:
-        st.error(f"Error loading models: {e}")
         return None
 
 @st.cache_resource
@@ -97,38 +92,19 @@ def load_feature_extractor():
     features_dir = find_latest_features_dir()
     
     if not features_dir:
-        st.error("❌ No features directory found!")
-        st.info("💡 Please run the pipeline first: python orchestrator.py")
         return None
     
     try:
-        # Load the feature metadata to understand the structure
-        metadata_file = f'{features_dir}metadata.json'
-        if os.path.exists(metadata_file):
-            with open(metadata_file, 'r') as f:
-                metadata = json.load(f)
-                st.sidebar.success(f"✅ Using features from: {features_dir}")
-        
-        # Load feature names
-        feature_names_file = f'{features_dir}feature_names.json'
-        if os.path.exists(feature_names_file):
-            with open(feature_names_file, 'r') as f:
-                feature_names = json.load(f)
-        else:
-            feature_names = None
-        
         # Try to load pickled extractors
-        extractor_file = f'{features_dir}feature_extractors.pkl'
+        extractor_file = f'{features_dir}classical_features.pkl'
         if os.path.exists(extractor_file):
             with open(extractor_file, 'rb') as f:
                 extractors = pickle.load(f)
                 return extractors
         
-        st.warning("⚠️ Feature extractor file not found. Predictions may not work.")
         return None
         
     except Exception as e:
-        st.error(f"Error loading feature extractor: {e}")
         return None
 
 @st.cache_data

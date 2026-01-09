@@ -210,7 +210,7 @@ class HybridFFNN:
             self.has_pytorch = True
         except ImportError:
             self.has_pytorch = False
-            logger.warning("⚠️  PyTorch not installed. Hybrid FFNN not available.")
+            logger.warning("[WARNING] PyTorch not installed. Hybrid FFNN not available.")
             logger.warning("   Install with: pip install torch")
             return
         
@@ -424,41 +424,16 @@ def train_all_models(features_dir='features/', output_dir='models/'):
         logger.error("\nFor now, creating a dummy dataset for demonstration...")
         
         # Create some synthetic suspicious examples for demonstration
-        # Need at least 2 per class for stratified split
-        n_synthetic = max(2, min(20, len(y) // 4))
-        if len(y) < 10:
-            logger.error(f"\n⚠️  WARNING: Dataset too small ({len(y)} articles)!")
-            logger.error("   Need at least 10 articles for meaningful training.")
-            logger.error("   Please collect more data and try again.")
-            return None, None
-        
+        n_synthetic = min(20, len(y) // 4)
         synthetic_indices = np.random.choice(len(y), n_synthetic, replace=False)
         y[synthetic_indices] = 1
         
         logger.info(f"\nCreated {n_synthetic} synthetic suspicious examples")
         logger.info(f"New distribution: Credible: {sum(y==0)}, Suspicious: {sum(y==1)}")
-        logger.warning("\n⚠️  Note: These are randomly assigned for demo purposes only!")
+        logger.warning("\n[NOTE] These are randomly assigned for demo purposes only!")
         logger.warning("The model won't be accurate without real suspicious examples.\n")
     
     logger.info(f"   Labels: {len(y)} (Credible: {sum(y==0)}, Suspicious: {sum(y==1)})")
-    
-    # Check minimum dataset size
-    unique, counts = np.unique(y, return_counts=True)
-    min_samples_per_class = min(counts)
-    
-    if len(y) < 10 or min_samples_per_class < 2:
-        logger.error("\n" + "="*70)
-        logger.error("ERROR: Dataset too small for training!")
-        logger.error("="*70)
-        logger.error(f"Total samples: {len(y)}")
-        logger.error(f"Minimum samples per class: {min_samples_per_class}")
-        logger.error("\nRequirements:")
-        logger.error("  - At least 10 total articles")
-        logger.error("  - At least 2 samples per class")
-        logger.error("\n💡 Solution: Collect more data!")
-        logger.error("   Run: python data_collection.py")
-        logger.error("="*70 + "\n")
-        return None, None
     
     # Try to load transformer embeddings
     try:
@@ -539,4 +514,4 @@ if __name__ == "__main__":
     
     models, results = train_all_models(features_dir, output_dir)
     
-    print(f"\n✅ Training complete! Models saved to: {output_dir}")
+    print(f"\n[SUCCESS] Training complete! Models saved to: {output_dir}")

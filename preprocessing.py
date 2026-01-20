@@ -269,8 +269,14 @@ class TextPreprocessor:
 
 # ==================== MAIN PREPROCESSING ====================
 
-def preprocess_dataset(input_file, output_file=None):
-    """Main preprocessing function."""
+def preprocess_dataset(input_file, output_file=None, skip_labeling=False):
+    """Main preprocessing function.
+    
+    Args:
+        input_file: Path to input CSV
+        output_file: Path to output CSV (auto-generated if None)
+        skip_labeling: If True, skip weak supervision (use existing 'label' column)
+    """
     
     logger.info(f"\n{'='*70}")
     logger.info(f"PREPROCESSING PIPELINE")
@@ -290,8 +296,14 @@ def preprocess_dataset(input_file, output_file=None):
         logger.error(f"Failed to load CSV: {e}")
         return None, None
     
+    # Check if labels already exist
+    has_labels = 'label' in df.columns and df['label'].notna().sum() > 0
+    if has_labels:
+        logger.info(f"[INFO] Found existing labels in dataset")
+        skip_labeling = True
+    
     # Check required columns
-    required = ['headline', 'content_body', 'source_name', 'word_count']
+    required = ['headline', 'content_body']
     missing = [col for col in required if col not in df.columns]
     if missing:
         logger.error(f"Missing required columns: {missing}")
@@ -299,11 +311,24 @@ def preprocess_dataset(input_file, output_file=None):
     
     initial_count = len(df)
     
+    # Fill missing content_body with headline
+    if df['content_body'].isna().any():
+        logger.info("Filling missing content_body with headline...")
+        df['content_body'] = df['content_body'].fillna(df['headline'])
+    
+    # Compute word_count if missing
+    if 'word_count' not in df.columns:
+        df['word_count'] = df['content_body'].apply(lambda x: len(str(x).split()))
+    
+    # Compute char_count if missing
+    if 'char_count' not in df.columns:
+        df['char_count'] = df['content_body'].apply(lambda x: len(str(x)))
+    
     # 1. Quality Filtering
     logger.info("\n1. Quality Filtering...")
     df = df.dropna(subset=['headline', 'content_body'])
-    df = df[df['word_count'] >= 200]
-    df = df[df['word_count'] <= 5000]
+    df = df[df['word_count'] >= 5]  # Minimum 5 words
+    df = df[df['word_count'] <= 10000]  # Max 10K words
     logger.info(f"   Retained {len(df)}/{initial_count}")
     
     if len(df) < 10:
@@ -312,13 +337,25 @@ def preprocess_dataset(input_file, output_file=None):
     
     # 2. Deduplication
     logger.info("\n2. Deduplication...")
-    df = df.drop_duplicates(subset='content_hash' if 'content_hash' in df.columns else 'headline')
+    dedup_col = 'content_hash' if 'content_hash' in df.columns else 'headline'
+    df = df.drop_duplicates(subset=dedup_col)
     logger.info(f"   Retained {len(df)} unique")
     
-    # 3. Weak Supervision
-    logger.info("\n3. Weak Supervision Labeling...")
-    labeler = WeakSupervisionLabeler()
-    df = labeler.apply_labeling_functions(df)
+    # 3. Weak Supervision (skip if labels already exist)
+    if skip_labeling:
+        logger.info("\n3. Using existing labels (skipping weak supervision)...")
+        # Rename 'label' to 'weak_label' for consistency
+        if 'label' in df.columns:
+            df['weak_label'] = df['label'].astype(int)
+        df['label_confidence'] = 1.0  # High confidence for ground truth
+        credible = (df['weak_label'] == 0).sum()
+        suspicious = (df['weak_label'] == 1).sum()
+        logger.info(f"   Credible (0): {credible}")
+        logger.info(f"   Suspicious (1): {suspicious}")
+    else:
+        logger.info("\n3. Weak Supervision Labeling...")
+        labeler = WeakSupervisionLabeler()
+        df = labeler.apply_labeling_functions(df)
     
     # 4. Text Preprocessing
     logger.info("\n4. Text Preprocessing...")
@@ -382,12 +419,21 @@ def preprocess_dataset(input_file, output_file=None):
 # ==================== MAIN ====================
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python preprocessing.py <input_csv>")
-        sys.exit(1)
+    import argparse
     
-    input_file = sys.argv[1]
-    df, output_file = preprocess_dataset(input_file)
+    parser = argparse.ArgumentParser(description='Preprocess news data')
+    parser.add_argument('input_file', help='Input CSV file')
+    parser.add_argument('--output', '-o', help='Output file path')
+    parser.add_argument('--skip-labeling', action='store_true', 
+                        help='Skip weak supervision (use existing labels)')
+    
+    args = parser.parse_args()
+    
+    df, output_file = preprocess_dataset(
+        args.input_file, 
+        args.output, 
+        skip_labeling=args.skip_labeling
+    )
     
     if output_file:
         print(f"\nPreprocessed data: {output_file}")

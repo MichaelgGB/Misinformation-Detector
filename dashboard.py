@@ -676,24 +676,33 @@ elif page == "📈 Analytics":
         if 'source_name' in df.columns:
             st.markdown("### 📰 Source Analysis")
             
-            agg_dict = {'article_id': 'count' if 'article_id' in df.columns else 'size'}
+            # Build aggregation dict based on available columns
+            agg_dict = {}
+            col_names = []
+            
+            # Count articles - use first available column or size
+            if 'article_id' in df.columns:
+                agg_dict['article_id'] = 'count'
+            elif 'headline' in df.columns:
+                agg_dict['headline'] = 'count'
+            col_names.append('Articles')
+            
             if 'word_count' in df.columns:
                 agg_dict['word_count'] = 'mean'
+                col_names.append('Avg Words')
             if 'weak_label' in df.columns:
                 agg_dict['weak_label'] = lambda x: (x == 1).sum() / len(x) * 100 if len(x) > 0 else 0
-            
-            source_stats = df.groupby('source_name').agg(agg_dict).round(2)
-            
-            col_names = ['Articles']
-            if 'word_count' in agg_dict:
-                col_names.append('Avg Words')
-            if 'weak_label' in agg_dict:
                 col_names.append('Suspicious %')
             
-            source_stats.columns = col_names
-            source_stats = source_stats.sort_values('Articles', ascending=False)
-            
-            st.dataframe(source_stats, use_container_width=True)
+            if agg_dict:
+                source_stats = df.groupby('source_name').agg(agg_dict).round(2)
+                source_stats.columns = col_names
+                source_stats = source_stats.sort_values('Articles', ascending=False)
+                st.dataframe(source_stats, use_container_width=True)
+            else:
+                # Fallback: just count by source
+                source_stats = df.groupby('source_name').size().reset_index(name='Articles')
+                st.dataframe(source_stats, use_container_width=True)
         
         # Word count distribution
         if 'word_count' in df.columns and 'weak_label' in df.columns:

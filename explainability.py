@@ -56,8 +56,11 @@ class ModelExplainer:
             if explainer_type == 'tree':
                 # For tree-based models (Random Forest)
                 self.explainer = shap.TreeExplainer(self.model)
+            elif explainer_type == 'linear':
+                # For linear models (Logistic Regression)
+                self.explainer = shap.LinearExplainer(self.model, background_sample)
             else:
-                # For linear models (Logistic Regression, SVM)
+                # For other models (SVM) - use kernel explainer
                 self.explainer = shap.KernelExplainer(
                     self.model.predict_proba, 
                     background_sample
@@ -94,6 +97,9 @@ class ModelExplainer:
             # For binary classification, get values for positive class
             if isinstance(self.shap_values, list):
                 self.shap_values = self.shap_values[1]
+            # Handle 3D array from TreeExplainer (samples, features, classes)
+            elif len(self.shap_values.shape) == 3:
+                self.shap_values = self.shap_values[:, :, 1]  # Get positive class
             
             logger.info(f"SHAP values computed: {self.shap_values.shape}")
             return self.shap_values
@@ -236,23 +242,36 @@ def generate_explanations(models_dir='models/', features_dir='features/', output
     
     # Load data
     logger.info("Loading data...")
-    X_test = load_npz(f'{features_dir}classical_features.npz')
-    y_test = np.load(f'{features_dir}labels.npy')
+    import os
+    X_test = load_npz(os.path.join(features_dir, 'classical_features.npz'))
+    y_test = np.load(os.path.join(features_dir, 'labels.npy'))
     
     # Load feature names
     try:
-        with open(f'{features_dir}metadata.json', 'r') as f:
+        with open(os.path.join(features_dir, 'metadata.json'), 'r') as f:
             import json
             metadata = json.load(f)
-            feature_names = metadata.get('feature_names_linguistic', [])
-    except:
+            n_tfidf = metadata.get('n_features_tfidf', 0)
+            linguistic_names = metadata.get('feature_names_linguistic', [])
+            # Create generic names for TF-IDF + linguistic features
+            tfidf_names = [f"tfidf_{i}" for i in range(n_tfidf)]
+            feature_names = tfidf_names + linguistic_names
+            logger.info(f"Loaded {len(tfidf_names)} TF-IDF and {len(linguistic_names)} linguistic features")
+    except Exception as e:
+        logger.warning(f"Could not load feature names: {e}")
         feature_names = None
     
     logger.info(f"Test data shape: {X_test.shape}")
     
+    # Convert sparse matrix to dense for SHAP
+    from scipy.sparse import issparse
+    if issparse(X_test):
+        logger.info("Converting sparse matrix to dense array...")
+        X_test = X_test.toarray()
+    
     # Models to explain
     models_to_explain = {
-        'logistic_regression': 'kernel',
+        'logistic_regression': 'linear',
         'random_forest': 'tree',
     }
     
@@ -263,7 +282,7 @@ def generate_explanations(models_dir='models/', features_dir='features/', output
         
         try:
             # Load model
-            model_path = f'{models_dir}{model_name}.pkl'
+            model_path = os.path.join(models_dir, f'{model_name}.pkl')
             with open(model_path, 'rb') as f:
                 model = pickle.load(f)
             
@@ -277,23 +296,23 @@ def generate_explanations(models_dir='models/', features_dir='features/', output
             explainer.create_explainer(background, explainer_type)
             
             # Compute SHAP values
-            shap_values = explainer.explain_predictions(X_test, max_samples=200)
+            shap_values = explainer.explain_predictions(X_test, max_samples=50)
             
             if shap_values is not None:
                 # Save plots
                 explainer.plot_summary(
                     X_test, 
-                    output_path=f'{output_dir}{model_name}_shap_summary.png'
+                    output_path=os.path.join(output_dir, f'{model_name}_shap_summary.png')
                 )
                 
                 explainer.plot_feature_importance(
-                    output_path=f'{output_dir}{model_name}_feature_importance.png'
+                    output_path=os.path.join(output_dir, f'{model_name}_feature_importance.png')
                 )
                 
                 # Save SHAP values
-                np.save(f'{output_dir}{model_name}_shap_values.npy', shap_values)
+                np.save(os.path.join(output_dir, f'{model_name}_shap_values.npy'), shap_values)
                 
-                logger.info(f"✅ Explanations generated for {model_name}")
+                logger.info(f"[SUCCESS] Explanations generated for {model_name}")
             
         except Exception as e:
             logger.error(f"Failed to explain {model_name}: {e}")

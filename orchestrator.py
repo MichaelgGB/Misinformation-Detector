@@ -1,610 +1,462 @@
 """
-Complete Pipeline Orchestrator for Misinformation Detection System
-Runs end-to-end pipeline from data collection to model training
-Production-ready with comprehensive error handling
+Unified Pipeline Orchestrator
+Runs the complete misinformation detection pipeline:
+1. Data Collection (RSS feeds) → Update kenyan_news_master.csv
+2. Combine with fake_news_dataset.csv (full 20K articles)
+3. Preprocessing (with skip-labeling for pre-labeled data)
+4. Feature Engineering
+5. Model Training
+6. Explainability
 """
 
 import subprocess
 import sys
 import os
-import shutil
-import glob
-import logging
-from datetime import datetime
 import json
-import time
+import argparse
+from datetime import datetime
+from pathlib import Path
+import pandas as pd
 
-# Fix Windows encoding
-if sys.platform == 'win32':
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
-
-# Setup logging
-log_dir = "logs"
-os.makedirs(log_dir, exist_ok=True)
-
-session_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-log_file = f"{log_dir}/pipeline_{session_id}.log"
-
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler(log_file, encoding='utf-8'),
-        logging.StreamHandler(sys.stdout)
-    ]
-)
-
-logger = logging.getLogger(__name__)
-
-# ==================== PIPELINE ORCHESTRATOR ====================
 
 class PipelineOrchestrator:
-    """Orchestrates the complete ML pipeline."""
-    
-    def __init__(self, session_id=None, cleanup=True):
-        self.session_id = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.cleanup = cleanup
-        self.artifacts = {
-            'collected_data': None,
-            'preprocessed_data': None,
-            'features_dir': None,
-            'models_dir': 'models/',
-            'explanations_dir': 'explanations/'
-        }
-        self.start_time = None
-        self.end_time = None
+    def __init__(self, skip_collection=False, no_cleanup=False, no_transformers=False, skip_explainability=False):
+        self.skip_collection = skip_collection
+        self.no_cleanup = no_cleanup
+        self.no_transformers = no_transformers
+        self.skip_explainability = skip_explainability
         
-        logger.info(f"{'='*70}")
-        logger.info(f"PIPELINE SESSION: {self.session_id}")
-        logger.info(f"{'='*70}")
-    
-    def run_command(self, command, description):
-        """Run a command and handle errors."""
-        logger.info(f"\n{'='*70}")
-        logger.info(f"STAGE: {description}")
-        logger.info(f"{'='*70}")
-        logger.info(f"Command: {' '.join(command)}")
-        logger.info(f"Starting at: {datetime.now().strftime('%H:%M:%S')}")
+        self.base_dir = Path(__file__).parent
+        self.logs_dir = self.base_dir / "logs"
+        self.logs_dir.mkdir(exist_ok=True)
+        
+        self.session_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.artifacts = {
+            "session_id": self.session_id,
+            "stages_completed": [],
+            "files_created": [],
+            "errors": []
+        }
+        
+        # File paths
+        self.kenyan_master = self.base_dir / "kenyan_news_master.csv"
+        self.fake_news_dataset = self.base_dir / "fake_news_dataset.csv"
+        self.combined_output = self.base_dir / "combined_training_data.csv"
+        self.preprocessed_output = None
+        self.features_dir = None
+        
+    def log(self, message, level="INFO"):
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"[{timestamp}] [{level}] {message}")
+        
+    def run_command(self, cmd, description):
+        """Run a command and handle errors"""
+        self.log(f"Starting: {description}")
+        self.log(f"Command: {' '.join(cmd)}")
         
         try:
-            stage_start = time.time()
-            
-            # Run the command
             result = subprocess.run(
-                command,
-                check=True,
+                cmd,
+                cwd=str(self.base_dir),
                 capture_output=True,
                 text=True,
                 encoding='utf-8',
                 errors='replace'
             )
             
-            # Log output
             if result.stdout:
-                logger.info(f"\nOutput:\n{result.stdout}")
+                print(result.stdout)
+            if result.stderr:
+                print(result.stderr, file=sys.stderr)
+                
+            if result.returncode != 0:
+                self.log(f"Command failed with return code {result.returncode}", "ERROR")
+                self.artifacts["errors"].append({
+                    "stage": description,
+                    "error": result.stderr[:500] if result.stderr else "Unknown error"
+                })
+                return False
+                
+            self.log(f"Completed: {description}", "SUCCESS")
+            return True
             
-            stage_duration = time.time() - stage_start
-            logger.info(f"\n[SUCCESS] {description} completed successfully!")
-            logger.info(f"Duration: {stage_duration:.1f} seconds")
-            
-            return True, result.stdout
-            
-        except subprocess.CalledProcessError as e:
-            logger.error(f"\n[FAILED] {description} failed!")
-            logger.error(f"Error code: {e.returncode}")
-            if e.stdout:
-                logger.error(f"Output:\n{e.stdout}")
-            if e.stderr:
-                logger.error(f"Error:\n{e.stderr}")
-            return False, None
         except Exception as e:
-            logger.error(f"\n[ERROR] Unexpected error in {description}: {e}")
-            return False, None
+            self.log(f"Exception running command: {e}", "ERROR")
+            self.artifacts["errors"].append({
+                "stage": description,
+                "error": str(e)
+            })
+            return False
     
     def stage_1_data_collection(self):
-        """Stage 1: Collect news articles or use existing dataset."""
-        logger.info("\n" + "[*]"*35)
-        logger.info("STAGE 1: DATA COLLECTION")
-        logger.info("[*]"*35)
+        """Collect news from RSS feeds and update kenyan_news_master.csv"""
+        self.log("=" * 60)
+        self.log("STAGE 1: DATA COLLECTION")
+        self.log("=" * 60)
         
-        # First, check if we already have a recent dataset
-        csv_files = glob.glob("kenyan_news_dataset_*.csv")
-        
-        if csv_files:
-            # Get the most recent one
-            latest_file = max(csv_files, key=os.path.getctime)
-            
-            # Check if it's recent (less than 1 hour old)
-            file_age = time.time() - os.path.getctime(latest_file)
-            hours_old = file_age / 3600
-            
-            logger.info(f"[FILE] Found existing dataset: {latest_file}")
-            logger.info(f"   Age: {hours_old:.1f} hours old")
-            
-            # If recent, ask to use it
-            if hours_old < 1:
-                logger.info("\n[INFO] Recent dataset found. Skip collection? (recommended)")
-                logger.info("   Using existing dataset...")
-                self.artifacts['collected_data'] = latest_file
-                
-                # Log statistics
-                import pandas as pd
-                df = pd.read_csv(self.artifacts['collected_data'])
-                logger.info(f"\n   Total articles: {len(df)}")
-                logger.info(f"   Sources: {df['source_name'].nunique()}")
-                logger.info(f"   Total words: {df['word_count'].sum():,}")
-                
-                if len(df) < 10:
-                    logger.error(f"\n[ERROR] Dataset too small ({len(df)} articles)")
-                    logger.error("   Need at least 10 articles for training")
-                    logger.error("   Run: python data_collection.py")
-                    return False
-                
-                return True
-        
-        # No recent dataset, run collection
-        logger.info("No recent dataset found. Running data collection...")
-        logger.info("⏳ This may take 10-30 minutes depending on RSS feed responses...")
-        logger.info("💡 TIP: Press Ctrl+C to interrupt and use existing data\n")
-        
-        # Run data collection
-        success, output = self.run_command(
-            [sys.executable, 'data_collection.py'],
-            "Data Collection"
-        )
-        
-        if not success:
-            # Check if we have any dataset file we can use
-            csv_files = glob.glob("kenyan_news_dataset_*.csv")
-            if csv_files:
-                logger.warning("\n[WARNING] Collection failed but found existing dataset")
-                latest_file = max(csv_files, key=os.path.getctime)
-                logger.info(f"[FILE] Using: {latest_file}")
-                self.artifacts['collected_data'] = latest_file
-                return True
-            return False
-        
-        # Find the newly created dataset file
-        csv_files = glob.glob("kenyan_news_dataset_*.csv")
-        
-        if csv_files:
-            latest_file = max(csv_files, key=os.path.getctime)
-            self.artifacts['collected_data'] = latest_file
-            logger.info(f"[FILE] Using dataset: {self.artifacts['collected_data']}")
-            
-            # Log statistics
-            import pandas as pd
-            df = pd.read_csv(self.artifacts['collected_data'])
-            logger.info(f"   Total articles: {len(df)}")
-            logger.info(f"   Sources: {df['source_name'].nunique()}")
-            logger.info(f"   Total words: {df['word_count'].sum():,}")
-            
-            if len(df) < 10:
-                logger.error(f"\n[ERROR] Dataset too small ({len(df)} articles)")
-                logger.error("   Need at least 10 articles for training")
-                return False
-            
+        if self.skip_collection:
+            self.log("Skipping data collection (--skip-collection flag)")
+            self.artifacts["stages_completed"].append("data_collection_skipped")
             return True
-        else:
-            logger.error("[ERROR] No dataset file found!")
-            return False
-    
-    def stage_2_preprocessing(self):
-        """Stage 2: Preprocess data and apply weak supervision."""
-        logger.info("\n" + "[*]"*35)
-        logger.info("STAGE 2: PREPROCESSING & LABELING")
-        logger.info("[*]"*35)
         
-        if not self.artifacts['collected_data']:
-            logger.error("[ERROR] No collected data available!")
-            return False
-        
-        # Get list of preprocessed files before running
-        existing_files = set(glob.glob("preprocessed_data_*.csv"))
-        
-        success, output = self.run_command(
-            [sys.executable, 'preprocessing.py', self.artifacts['collected_data']],
-            "Preprocessing & Weak Supervision"
-        )
+        # Run data collector
+        cmd = [sys.executable, "data_collection.py"]
+        success = self.run_command(cmd, "Data Collection from RSS Feeds")
         
         if not success:
             return False
         
-        # Get new files after running
-        current_files = set(glob.glob("preprocessed_data_*.csv"))
-        new_files = current_files - existing_files
+        # Find the latest collected CSV
+        collected_files = list(self.base_dir.glob("kenyan_news_*.csv"))
+        collected_files = [f for f in collected_files if f.name != "kenyan_news_master.csv"]
         
-        if new_files:
-            # Use the newly created file
-            self.artifacts['preprocessed_data'] = list(new_files)[0]
-            logger.info(f"[FILE] Preprocessed data: {self.artifacts['preprocessed_data']}")
+        if collected_files:
+            latest_collected = max(collected_files, key=lambda x: x.stat().st_mtime)
+            self.log(f"Found collected data: {latest_collected.name}")
+            
+            # Update master CSV
+            self.update_kenyan_master(latest_collected)
+            self.artifacts["files_created"].append(str(latest_collected))
         else:
-            # Fallback: get the most recent one
-            preprocessed_files = list(current_files)
-            if preprocessed_files:
-                self.artifacts['preprocessed_data'] = max(preprocessed_files, key=os.path.getctime)
-                logger.info(f"[FILE] Preprocessed data: {self.artifacts['preprocessed_data']}")
-            else:
-                logger.error("[ERROR] No preprocessed data file found!")
-                logger.error("   Check if preprocessing.py completed successfully")
-                return False
+            self.log("No new data collected, using existing master", "WARNING")
         
-        # Log statistics
+        self.artifacts["stages_completed"].append("data_collection")
+        return True
+    
+    def update_kenyan_master(self, new_data_path):
+        """Merge new collected data into kenyan_news_master.csv"""
+        self.log(f"Updating {self.kenyan_master.name} with new data...")
+        
         try:
-            import pandas as pd
-            df = pd.read_csv(self.artifacts['preprocessed_data'])
-            logger.info(f"   Articles after preprocessing: {len(df)}")
-            if 'weak_label' in df.columns:
-                credible = (df['weak_label']==0).sum()
-                suspicious = (df['weak_label']==1).sum()
-                logger.info(f"   Credible: {credible}")
-                logger.info(f"   Suspicious: {suspicious}")
+            # Load new data
+            new_df = pd.read_csv(new_data_path, encoding='utf-8')
+            self.log(f"New data: {len(new_df)} articles")
+            
+            if self.kenyan_master.exists():
+                # Load existing master
+                master_df = pd.read_csv(self.kenyan_master, encoding='utf-8')
+                self.log(f"Existing master: {len(master_df)} articles")
+                
+                # Combine and deduplicate
+                combined = pd.concat([master_df, new_df], ignore_index=True)
+                
+                # Deduplicate based on headline/title
+                title_col = 'headline' if 'headline' in combined.columns else 'title'
+                if title_col in combined.columns:
+                    before_dedup = len(combined)
+                    combined = combined.drop_duplicates(subset=[title_col], keep='first')
+                    self.log(f"Removed {before_dedup - len(combined)} duplicates")
+            else:
+                combined = new_df
+            
+            # Save updated master
+            combined.to_csv(self.kenyan_master, index=False, encoding='utf-8')
+            self.log(f"Updated master: {len(combined)} total articles")
+            
         except Exception as e:
-            logger.warning(f"Could not read preprocessed file: {e}")
-        
-        return True
+            self.log(f"Error updating master: {e}", "ERROR")
     
-    def stage_3_feature_engineering(self, use_transformers=True):
-        """Stage 3: Extract features."""
-        logger.info("\n" + "[*]"*35)
-        logger.info("STAGE 3: FEATURE ENGINEERING")
-        logger.info("[*]"*35)
+    def stage_2_combine_datasets(self):
+        """Use fake_news_dataset.csv for training (20K labeled articles)"""
+        self.log("=" * 60)
+        self.log("STAGE 2: PREPARE TRAINING DATA")
+        self.log("=" * 60)
         
-        if not self.artifacts['preprocessed_data']:
-            logger.error("[ERROR] No preprocessed data available!")
-            return False
-        
-        # Get list of feature directories before running
-        existing_dirs = set(glob.glob("features_*"))
-        
-        command = [sys.executable, 'feature_engineering.py', self.artifacts['preprocessed_data']]
-        if not use_transformers:
-            command.append('--no-transformers')
-        
-        success, output = self.run_command(
-            command,
-            "Feature Engineering"
-        )
-        
-        if not success:
-            return False
-        
-        # Get new directories after running
-        current_dirs = set(glob.glob("features_*"))
-        new_dirs = current_dirs - existing_dirs
-        
-        if new_dirs:
-            # Use the newly created directory
-            self.artifacts['features_dir'] = list(new_dirs)[0]
-            logger.info(f"📁 Features directory: {self.artifacts['features_dir']}")
-        else:
-            # Fallback: get the most recent one
-            feature_dirs = list(current_dirs)
-            if feature_dirs:
-                self.artifacts['features_dir'] = max(feature_dirs, key=os.path.getctime)
-                logger.info(f"[DIR] Features directory: {self.artifacts['features_dir']}")
-            else:
-                logger.error("[ERROR] No features directory found!")
-                logger.error("   Check if feature_engineering.py completed successfully")
-                return False
-        
-        # Log feature info
-        metadata_file = os.path.join(self.artifacts['features_dir'], 'metadata.json')
-        if os.path.exists(metadata_file):
-            try:
-                with open(metadata_file, 'r') as f:
-                    metadata = json.load(f)
-                    logger.info(f"   Samples: {metadata.get('n_samples', 'N/A')}")
-                    logger.info(f"   TF-IDF features: {metadata.get('n_features_tfidf', 'N/A')}")
-                    logger.info(f"   Linguistic features: {metadata.get('n_features_linguistic', 'N/A')}")
-                    logger.info(f"   Has transformers: {metadata.get('has_transformers', False)}")
-            except Exception as e:
-                logger.warning(f"Could not read metadata: {e}")
-        
-        return True
-    
-    def stage_4_model_training(self):
-        """Stage 4: Train models."""
-        logger.info("\n" + "[*]"*35)
-        logger.info("STAGE 4: MODEL TRAINING")
-        logger.info("[*]"*35)
-        
-        if not self.artifacts['features_dir']:
-            logger.error("[ERROR] No features directory available!")
-            return False
-        
-        success, output = self.run_command(
-            [sys.executable, 'model_training.py', self.artifacts['features_dir']],
-            "Model Training"
-        )
-        
-        if not success:
-            return False
-        
-        # Verify models were created
-        model_files = glob.glob('models/*.pkl')
-        if model_files:
-            logger.info(f"📦 Models trained: {len(model_files)}")
-            for model_file in model_files:
-                logger.info(f"   - {os.path.basename(model_file)}")
-            return True
-        else:
-            logger.error("[ERROR] No model files found!")
-            return False
-    
-    def stage_5_explainability(self):
-        """Stage 5: Generate SHAP explanations (optional)."""
-        logger.info("\n" + "[*]"*35)
-        logger.info("STAGE 5: EXPLAINABILITY (OPTIONAL)")
-        logger.info("[*]"*35)
-        
-        if not self.artifacts['features_dir']:
-            logger.error("[ERROR] No features directory available!")
-            return None
-        
-        # Check if SHAP is installed
         try:
-            import shap
-        except ImportError:
-            logger.warning("[WARNING] SHAP not installed. Skipping explainability stage.")
-            logger.info("   Install with: pip install shap")
-            return True  # Not critical, return True to continue
+            # Check for fake_news_dataset.csv
+            if not self.fake_news_dataset.exists():
+                self.log(f"fake_news_dataset.csv not found at {self.fake_news_dataset}", "ERROR")
+                return False
+            
+            # Load fake news dataset (FULL - all 20K labeled articles)
+            self.log("Loading fake_news_dataset.csv (full labeled dataset)...")
+            fake_df = pd.read_csv(self.fake_news_dataset, encoding='utf-8')
+            self.log(f"Training dataset: {len(fake_df)} articles")
+            
+            # Show label distribution
+            if 'label' in fake_df.columns:
+                label_counts = fake_df['label'].value_counts()
+                self.log(f"Label distribution: {dict(label_counts)}")
+            
+            # Convert string labels to numeric (fake=1, real=0)
+            if fake_df['label'].dtype == 'object':
+                fake_df['label_numeric'] = fake_df['label'].map({'fake': 1, 'real': 0, 'Fake': 1, 'Real': 0})
+            else:
+                fake_df['label_numeric'] = fake_df['label']
+            
+            # Standardize columns for training
+            training_data = pd.DataFrame({
+                'headline': fake_df['title'] if 'title' in fake_df.columns else fake_df.get('headline', ''),
+                'content_body': fake_df['text'] if 'text' in fake_df.columns else fake_df.get('content_body', ''),
+                'source_name': fake_df['source'] if 'source' in fake_df.columns else fake_df.get('source_name', 'Unknown'),
+                'label': fake_df['label_numeric']  # 0=real, 1=fake
+            })
+            
+            # Clean data
+            training_data = training_data.dropna(subset=['content_body'])
+            training_data = training_data[training_data['content_body'].str.len() > 50]
+            
+            # Save training dataset
+            training_data.to_csv(self.combined_output, index=False, encoding='utf-8')
+            self.log(f"Training dataset saved: {len(training_data)} articles")
+            self.log(f"  - Real (label=0): {len(training_data[training_data['label'] == 0])}")
+            self.log(f"  - Fake (label=1): {len(training_data[training_data['label'] == 1])}")
+            
+            # Log Kenyan articles info (for inference later)
+            if self.kenyan_master.exists():
+                kenyan_df = pd.read_csv(self.kenyan_master, encoding='utf-8')
+                self.log(f"Kenyan articles available for inference: {len(kenyan_df)}")
+            
+            self.artifacts["files_created"].append(str(self.combined_output))
+            self.artifacts["stages_completed"].append("prepare_training_data")
+            return True
+            
+        except Exception as e:
+            self.log(f"Error preparing training data: {e}", "ERROR")
+            self.artifacts["errors"].append({"stage": "prepare_training_data", "error": str(e)})
+            return False
+    
+    def stage_3_preprocessing(self):
+        """Run preprocessing with --skip-labeling (labels already exist)"""
+        self.log("=" * 60)
+        self.log("STAGE 3: PREPROCESSING")
+        self.log("=" * 60)
         
-        success, output = self.run_command(
-            [sys.executable, 'explainability.py', 'models/', self.artifacts['features_dir']],
-            "SHAP Explainability"
-        )
+        cmd = [
+            sys.executable, "preprocessing.py",
+            str(self.combined_output),  # positional argument
+            "--skip-labeling"  # Use existing labels
+        ]
+        
+        success = self.run_command(cmd, "Preprocessing with pre-labeled data")
         
         if success:
-            explanation_files = glob.glob('explanations/*.png')
-            logger.info(f"[INFO] Explanations generated: {len(explanation_files)}")
-        else:
-            logger.warning("[WARNING] Explainability stage failed, but continuing...")
+            # Find the preprocessed output
+            preprocessed_files = list(self.base_dir.glob("preprocessed_combined_training_data*.csv"))
+            if preprocessed_files:
+                self.preprocessed_output = max(preprocessed_files, key=lambda x: x.stat().st_mtime)
+                self.log(f"Preprocessed output: {self.preprocessed_output.name}")
+                self.artifacts["files_created"].append(str(self.preprocessed_output))
+            
+            self.artifacts["stages_completed"].append("preprocessing")
         
-        return True  # Non-critical, don't fail pipeline
+        return success
+    
+    def stage_4_feature_engineering(self):
+        """Run feature engineering"""
+        self.log("=" * 60)
+        self.log("STAGE 4: FEATURE ENGINEERING")
+        self.log("=" * 60)
+        
+        if not self.preprocessed_output or not self.preprocessed_output.exists():
+            # Try to find any preprocessed file
+            preprocessed_files = list(self.base_dir.glob("preprocessed_*.csv"))
+            if preprocessed_files:
+                self.preprocessed_output = max(preprocessed_files, key=lambda x: x.stat().st_mtime)
+            else:
+                self.log("No preprocessed file found!", "ERROR")
+                return False
+        
+        cmd = [
+            sys.executable, "feature_engineering.py",
+            str(self.preprocessed_output)  # positional argument
+        ]
+        
+        if self.no_transformers:
+            cmd.append("--no-transformers")
+        
+        success = self.run_command(cmd, "Feature Engineering")
+        
+        if success:
+            # Find the features directory
+            feature_dirs = [d for d in self.base_dir.iterdir() if d.is_dir() and d.name.startswith("features_")]
+            if feature_dirs:
+                self.features_dir = max(feature_dirs, key=lambda x: x.stat().st_mtime)
+                self.log(f"Features directory: {self.features_dir.name}")
+                self.artifacts["files_created"].append(str(self.features_dir))
+            
+            self.artifacts["stages_completed"].append("feature_engineering")
+        
+        return success
+    
+    def stage_5_model_training(self):
+        """Run model training"""
+        self.log("=" * 60)
+        self.log("STAGE 5: MODEL TRAINING")
+        self.log("=" * 60)
+        
+        if not self.features_dir:
+            # Try to find features directory
+            feature_dirs = [d for d in self.base_dir.iterdir() if d.is_dir() and d.name.startswith("features_")]
+            if feature_dirs:
+                self.features_dir = max(feature_dirs, key=lambda x: x.stat().st_mtime)
+            else:
+                self.log("No features directory found!", "ERROR")
+                return False
+        
+        cmd = [
+            sys.executable, "model_training.py",
+            str(self.features_dir)  # positional argument
+        ]
+        
+        success = self.run_command(cmd, "Model Training")
+        
+        if success:
+            self.artifacts["stages_completed"].append("model_training")
+            
+            # Check for model files
+            models_dir = self.base_dir / "models"
+            if models_dir.exists():
+                model_files = list(models_dir.glob("*.pkl"))
+                self.artifacts["files_created"].extend([str(f) for f in model_files])
+        
+        return success
+    
+    def stage_6_explainability(self):
+        """Run explainability analysis"""
+        self.log("=" * 60)
+        self.log("STAGE 6: EXPLAINABILITY")
+        self.log("=" * 60)
+        
+        if self.skip_explainability:
+            self.log("Skipping explainability (--skip-explainability flag)")
+            self.artifacts["stages_completed"].append("explainability_skipped")
+            return True
+        
+        if not self.features_dir:
+            feature_dirs = [d for d in self.base_dir.iterdir() if d.is_dir() and d.name.startswith("features_")]
+            if feature_dirs:
+                self.features_dir = max(feature_dirs, key=lambda x: x.stat().st_mtime)
+            else:
+                self.log("No features directory found!", "ERROR")
+                return False
+        
+        cmd = [
+            sys.executable, "explainability.py",
+            "models/",  # models_dir (positional arg 1)
+            str(self.features_dir)  # features_dir (positional arg 2)
+        ]
+        
+        success = self.run_command(cmd, "Explainability Analysis")
+        
+        if success:
+            self.artifacts["stages_completed"].append("explainability")
+            
+            # Check for explanation files
+            explanations_dir = self.base_dir / "explanations"
+            if explanations_dir.exists():
+                explanation_files = list(explanations_dir.glob("*"))
+                self.artifacts["files_created"].extend([str(f) for f in explanation_files])
+        
+        return success
     
     def cleanup_artifacts(self):
-        """Clean up intermediate files after successful pipeline run."""
-        logger.info("\n" + "[*]"*35)
-        logger.info("CLEANUP: REMOVING INTERMEDIATE FILES")
-        logger.info("[*]"*35)
-        
-        if not self.cleanup:
-            logger.info("⏭️  Cleanup disabled. Keeping all intermediate files.")
+        """Clean up intermediate files"""
+        if self.no_cleanup:
+            self.log("Skipping cleanup (--no-cleanup flag)")
             return
         
-        files_to_delete = []
-        dirs_to_delete = []
+        self.log("Cleaning up intermediate files...")
         
-        # Delete the timestamped dataset (data is safe in database)
-        if self.artifacts['collected_data'] and os.path.exists(self.artifacts['collected_data']):
-            # Only delete if it's a timestamped file
-            if 'kenyan_news_dataset_' in self.artifacts['collected_data']:
-                files_to_delete.append(self.artifacts['collected_data'])
-        
-        # Preprocessed data
-        if self.artifacts['preprocessed_data'] and os.path.exists(self.artifacts['preprocessed_data']):
-            files_to_delete.append(self.artifacts['preprocessed_data'])
-        
-        # Features directory
-        if self.artifacts['features_dir'] and os.path.exists(self.artifacts['features_dir']):
-            dirs_to_delete.append(self.artifacts['features_dir'])
-        
-        # Delete files
-        for file_path in files_to_delete:
-            try:
-                os.remove(file_path)
-                logger.info(f"🗑️  Deleted: {file_path}")
-            except Exception as e:
-                logger.warning(f"[WARNING] Could not delete {file_path}: {e}")
-        
-        # Delete directories
-        for dir_path in dirs_to_delete:
-            try:
-                shutil.rmtree(dir_path)
-                logger.info(f"🗑️  Deleted directory: {dir_path}")
-            except Exception as e:
-                logger.warning(f"[WARNING] Could not delete {dir_path}: {e}")
-        
-        logger.info("\n[SUCCESS] Cleanup completed!")
-        logger.info("📌 Kept: news_articles.db (contains all data)")
-        logger.info("📌 Kept: kenyan_news_master.csv (latest export)")
-        logger.info("📌 Kept: models/ (trained models)")
-        logger.info("📌 Kept: explanations/ (SHAP visualizations)")
-        logger.info("📌 Kept: logs/ (pipeline logs)")
-        logger.info("\n💡 To get data again, just run: python data_collection.py")
+        # Clean up old collected CSVs (keep only master)
+        collected_files = list(self.base_dir.glob("kenyan_news_*.csv"))
+        for f in collected_files:
+            if f.name != "kenyan_news_master.csv":
+                try:
+                    f.unlink()
+                    self.log(f"Deleted: {f.name}")
+                except Exception as e:
+                    self.log(f"Could not delete {f.name}: {e}", "WARNING")
     
-    def create_session_manifest(self, success):
-        """Create a manifest file documenting this pipeline run."""
-        manifest = {
-            'session_id': self.session_id,
-            'start_time': self.start_time.isoformat() if self.start_time else None,
-            'end_time': self.end_time.isoformat() if self.end_time else None,
-            'duration_seconds': (self.end_time - self.start_time).total_seconds() if (self.end_time and self.start_time) else None,
-            'success': success,
-            'artifacts': self.artifacts,
-            'cleanup_performed': self.cleanup,
-            'python_version': sys.version,
-            'timestamp': datetime.now().isoformat()
-        }
+    def create_session_manifest(self):
+        """Save session manifest"""
+        manifest_path = self.logs_dir / f"manifest_{self.session_id}.json"
         
-        manifest_file = f"logs/manifest_{self.session_id}.json"
-        with open(manifest_file, 'w', encoding='utf-8') as f:
-            json.dump(manifest, f, indent=2)
+        self.artifacts["end_time"] = datetime.now().isoformat()
         
-        logger.info(f"\n[LOG] Session manifest saved: {manifest_file}")
-        return manifest_file
-    
-    def run_pipeline(self, use_transformers=True, skip_explainability=False, skip_collection=False):
-        """Run the complete pipeline."""
-        self.start_time = datetime.now()
+        with open(manifest_path, 'w', encoding='utf-8') as f:
+            json.dump(self.artifacts, f, indent=2, default=str)
         
-        logger.info(f"\n{'='*70}")
-        logger.info(f"🚀 STARTING MISINFORMATION DETECTION PIPELINE")
-        logger.info(f"{'='*70}")
-        logger.info(f"Session ID: {self.session_id}")
-        logger.info(f"Start Time: {self.start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        logger.info(f"Cleanup After Success: {self.cleanup}")
-        logger.info(f"Use Transformers: {use_transformers}")
-        logger.info(f"Skip Collection: {skip_collection}")
-        logger.info(f"{'='*70}")
-        
-        stages = []
-        
-        # Add data collection stage if not skipped
-        if not skip_collection:
-            stages.append(("Data Collection", self.stage_1_data_collection))
-        else:
-            # If skipping, just find existing dataset
-            logger.info("\n⏭️  Skipping data collection, using existing dataset...")
-            csv_files = glob.glob("kenyan_news_dataset_*.csv")
-            if csv_files:
-                latest_file = max(csv_files, key=os.path.getctime)
-                self.artifacts['collected_data'] = latest_file
-                logger.info(f"[FILE] Using: {latest_file}")
-            else:
-                logger.error("[ERROR] No dataset found! Run: python data_collection.py")
-                return False
-        
-        stages.extend([
-            ("Preprocessing", self.stage_2_preprocessing),
-            ("Feature Engineering", lambda: self.stage_3_feature_engineering(use_transformers)),
-            ("Model Training", self.stage_4_model_training),
-        ])
-        
-        if not skip_explainability:
-            stages.append(("Explainability", self.stage_5_explainability))
-        
-        # Execute stages
-        for stage_name, stage_func in stages:
-            success = stage_func()
-            
-            if not success and stage_name != "Explainability":
-                logger.error(f"\n{'='*70}")
-                logger.error(f"[ERROR] PIPELINE FAILED AT: {stage_name}")
-                logger.error(f"{'='*70}")
-                
-                self.end_time = datetime.now()
-                self.create_session_manifest(success=False)
-                
-                logger.info(f"\n[LOG] Check logs for details: {log_file}")
-                return False
-        
-        # All stages completed successfully
-        self.end_time = datetime.now()
-        duration = (self.end_time - self.start_time).total_seconds()
-        
-        logger.info(f"\n{'='*70}")
-        logger.info(f"[SUCCESS] PIPELINE COMPLETED SUCCESSFULLY!")
-        logger.info(f"{'='*70}")
-        logger.info(f"Total Duration: {duration/60:.1f} minutes ({duration:.0f} seconds)")
-        logger.info(f"End Time: {self.end_time.strftime('%Y-%m-%d %H:%M:%S')}")
-        
-        # Show summary
-        self.print_summary()
-        
-        # Create manifest
-        self.create_session_manifest(success=True)
-        
-        # Cleanup if enabled
-        if self.cleanup:
-            logger.info(f"\n{'='*70}")
-            self.cleanup_artifacts()
-        
-        logger.info(f"\n{'='*70}")
-        logger.info(f"🎉 ALL DONE!")
-        logger.info(f"{'='*70}")
-        logger.info(f"\nNext steps:")
-        logger.info(f"  1. Run the dashboard: streamlit run dashboard.py")
-        logger.info(f"  2. Check trained models in: models/")
-        logger.info(f"  3. View explanations in: explanations/")
-        logger.info(f"  4. Review logs: {log_file}")
-        logger.info(f"  5. Collect more data: python data_collection.py")
-        logger.info(f"{'='*70}\n")
-        
-        return True
+        self.log(f"Session manifest saved: {manifest_path.name}")
     
     def print_summary(self):
-        """Print pipeline summary."""
-        logger.info(f"\n[SUMMARY] PIPELINE SUMMARY")
-        logger.info(f"{'='*70}")
+        """Print pipeline summary"""
+        self.log("=" * 60)
+        self.log("PIPELINE SUMMARY")
+        self.log("=" * 60)
         
-        # Check models directory
-        model_files = glob.glob('models/*.pkl') + glob.glob('models/*.pth')
-        logger.info(f"Models trained: {len(model_files)}")
+        self.log(f"Session ID: {self.session_id}")
+        self.log(f"Stages completed: {', '.join(self.artifacts['stages_completed'])}")
         
-        # Check if results exist
-        if os.path.exists('models/baseline_results.json'):
-            with open('models/baseline_results.json', 'r') as f:
-                results = json.load(f)
-                logger.info(f"\nModel Performance:")
-                for model_name, metrics in results.items():
-                    if 'calibrated' not in model_name:
-                        logger.info(f"  {model_name}:")
-                        logger.info(f"    F1-Score: {metrics.get('f1', 0):.4f}")
-                        logger.info(f"    Accuracy: {metrics.get('accuracy', 0):.4f}")
+        if self.artifacts["errors"]:
+            self.log(f"Errors encountered: {len(self.artifacts['errors'])}", "WARNING")
+            for err in self.artifacts["errors"]:
+                self.log(f"  - {err['stage']}: {err['error'][:100]}", "ERROR")
+        else:
+            self.log("No errors encountered!", "SUCCESS")
         
-        # Check explanations
-        explanation_files = glob.glob('explanations/*.png')
-        if explanation_files:
-            logger.info(f"\nExplanations generated: {len(explanation_files)}")
+        self.log("")
+        self.log("To view results, run:")
+        self.log("  streamlit run dashboard.py")
+        self.log("=" * 60)
+    
+    def run(self):
+        """Run the complete pipeline"""
+        self.log("=" * 60)
+        self.log("MISINFORMATION DETECTION PIPELINE")
+        self.log(f"Session: {self.session_id}")
+        self.log("=" * 60)
         
-        logger.info(f"{'='*70}")
+        self.artifacts["start_time"] = datetime.now().isoformat()
+        
+        stages = [
+            ("Data Collection", self.stage_1_data_collection),
+            ("Combine Datasets", self.stage_2_combine_datasets),
+            ("Preprocessing", self.stage_3_preprocessing),
+            ("Feature Engineering", self.stage_4_feature_engineering),
+            ("Model Training", self.stage_5_model_training),
+            ("Explainability", self.stage_6_explainability),
+        ]
+        
+        for stage_name, stage_func in stages:
+            try:
+                success = stage_func()
+                if not success:
+                    self.log(f"Stage '{stage_name}' failed. Stopping pipeline.", "ERROR")
+                    break
+            except Exception as e:
+                self.log(f"Exception in stage '{stage_name}': {e}", "ERROR")
+                self.artifacts["errors"].append({"stage": stage_name, "error": str(e)})
+                break
+        
+        # Cleanup and save manifest
+        self.cleanup_artifacts()
+        self.create_session_manifest()
+        self.print_summary()
 
-# ==================== MAIN EXECUTION ====================
 
 def main():
-    """Main execution function."""
-    import argparse
-    
-    parser = argparse.ArgumentParser(
-        description='Run the complete misinformation detection pipeline'
-    )
-    parser.add_argument(
-        '--skip-collection',
-        action='store_true',
-        help='Skip data collection, use existing dataset file'
-    )
-    parser.add_argument(
-        '--no-cleanup',
-        action='store_true',
-        help='Keep intermediate files (collected data, preprocessed data, features)'
-    )
-    parser.add_argument(
-        '--no-transformers',
-        action='store_true',
-        help='Skip transformer embeddings (faster but less accurate)'
-    )
-    parser.add_argument(
-        '--skip-explainability',
-        action='store_true',
-        help='Skip SHAP explainability stage'
-    )
-    parser.add_argument(
-        '--session-id',
-        type=str,
-        help='Custom session ID (default: timestamp)'
-    )
+    parser = argparse.ArgumentParser(description="Run the misinformation detection pipeline")
+    parser.add_argument("--skip-collection", action="store_true", 
+                        help="Skip data collection stage")
+    parser.add_argument("--no-cleanup", action="store_true",
+                        help="Don't clean up intermediate files")
+    parser.add_argument("--no-transformers", action="store_true",
+                        help="Skip transformer-based features")
+    parser.add_argument("--skip-explainability", action="store_true",
+                        help="Skip explainability analysis")
     
     args = parser.parse_args()
     
-    # Create orchestrator
     orchestrator = PipelineOrchestrator(
-        session_id=args.session_id,
-        cleanup=not args.no_cleanup
+        skip_collection=args.skip_collection,
+        no_cleanup=args.no_cleanup,
+        no_transformers=args.no_transformers,
+        skip_explainability=args.skip_explainability
     )
     
-    # Run pipeline
-    success = orchestrator.run_pipeline(
-        use_transformers=not args.no_transformers,
-        skip_explainability=args.skip_explainability,
-        skip_collection=args.skip_collection
-    )
-    
-    # Exit with appropriate code
-    sys.exit(0 if success else 1)
+    orchestrator.run()
+
 
 if __name__ == "__main__":
     main()

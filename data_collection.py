@@ -618,9 +618,9 @@ def main():
         new_articles_count = len(articles)
         
         if new_articles_count > 0:
-            logger.info(f"\n✅ Collected {new_articles_count} NEW articles in this run")
+            logger.info(f"\n[SUCCESS] Collected {new_articles_count} NEW articles in this run")
         else:
-            logger.info(f"\n⚠️ No new articles collected (all already in database)")
+            logger.info(f"\n[WARNING] No new articles collected (all already in database)")
         
         print(f"\n{'='*70}")
         print(f"Phase 2: Exporting Complete Dataset")
@@ -633,13 +633,13 @@ def main():
             print(f"\n{'='*70}")
             print(f"SUCCESS!")
             print(f"{'='*70}")
-            print(f"📄 Dataset file: {filename}")
-            print(f"📄 Master CSV: {MASTER_CSV}")
+            print(f"[FILE] Dataset file: {filename}")
+            print(f"[FILE] Master CSV: {MASTER_CSV}")
             print(f"")
-            print(f"📊 This run:")
+            print(f"[STATS] This run:")
             print(f"   New articles collected: {new_articles_count}")
             print(f"")
-            print(f"📦 Complete dataset:")
+            print(f"[STATS] Complete dataset:")
             complete_df = pd.read_csv(filename)
             print(f"   Total articles in export: {len(complete_df)}")
             print(f"   Ready for training!")
@@ -649,7 +649,7 @@ def main():
             print(f"  (This will train on ALL {len(complete_df)} articles)")
             print(f"{'='*70}\n")
         else:
-            logger.error("\n❌ Failed to export dataset")
+            logger.error("\n[ERROR] Failed to export dataset")
         
     except KeyboardInterrupt:
         print("\n\nInterrupted by user")

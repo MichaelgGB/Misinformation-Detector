@@ -146,7 +146,7 @@ class PipelineOrchestrator:
         
         # No recent dataset, run collection
         logger.info("No recent dataset found. Running data collection...")
-        logger.info("⏳ This may take 10-30 minutes depending on RSS feed responses...")
+        logger.info("[INFO] This may take 10-30 minutes depending on RSS feed responses...")
         logger.info("💡 TIP: Press Ctrl+C to interrupt and use existing data\n")
         
         # Run data collection
@@ -458,12 +458,15 @@ class PipelineOrchestrator:
             stages.append(("Data Collection", self.stage_1_data_collection))
         else:
             # If skipping, just find existing dataset
-            logger.info("\n⏭️  Skipping data collection, using existing dataset...")
+            logger.info("\n[INFO] Skipping data collection, using existing dataset...")
             csv_files = glob.glob("kenyan_news_dataset_*.csv")
             if csv_files:
                 latest_file = max(csv_files, key=os.path.getctime)
                 self.artifacts['collected_data'] = latest_file
                 logger.info(f"[FILE] Using: {latest_file}")
+            elif os.path.exists("kenyan_news_master.csv"):
+                self.artifacts['collected_data'] = "kenyan_news_master.csv"
+                logger.info("[FILE] Using master dataset: kenyan_news_master.csv")
             else:
                 logger.error("[ERROR] No dataset found! Run: python data_collection.py")
                 return False

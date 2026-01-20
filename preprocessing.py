@@ -297,12 +297,18 @@ def preprocess_dataset(input_file, output_file=None):
         logger.error(f"Missing required columns: {missing}")
         return None, None
     
+    # Fill missing content with headline text as a fallback and recompute counts
+    df['content_body'] = df['content_body'].fillna(df['headline'])
+    df['content_body'] = df['content_body'].fillna('')
+    df['word_count'] = df['content_body'].apply(lambda x: len(str(x).split()))
+    df['char_count'] = df['content_body'].apply(lambda x: len(str(x)))
+    
     initial_count = len(df)
     
     # 1. Quality Filtering
     logger.info("\n1. Quality Filtering...")
     df = df.dropna(subset=['headline', 'content_body'])
-    df = df[df['word_count'] >= 200]
+    df = df[df['word_count'] >= 5]
     df = df[df['word_count'] <= 5000]
     logger.info(f"   Retained {len(df)}/{initial_count}")
     

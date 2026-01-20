@@ -446,13 +446,19 @@ def train_all_models(features_dir='features/', output_dir='models/'):
     
     # Train-test split
     logger.info("\nSplitting data (80% train, 20% validation)...")
+    class_counts = np.bincount(y)
+    use_stratify = len(class_counts) > 1 and class_counts.min() >= 2
+    if not use_stratify:
+        logger.warning("   Not enough samples in one class for stratified split; falling back to non-stratified split")
+    stratify_param = y if use_stratify else None
+    
     if has_embeddings:
         X_train_class, X_val_class, X_train_emb, X_val_emb, y_train, y_val = train_test_split(
-            X_classical, X_embeddings, y, test_size=0.2, random_state=42, stratify=y
+            X_classical, X_embeddings, y, test_size=0.2, random_state=42, stratify=stratify_param
         )
     else:
         X_train_class, X_val_class, y_train, y_val = train_test_split(
-            X_classical, y, test_size=0.2, random_state=42, stratify=y
+            X_classical, y, test_size=0.2, random_state=42, stratify=stratify_param
         )
     
     logger.info(f"   Train: {len(y_train)} samples")

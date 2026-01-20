@@ -27,11 +27,11 @@ except:
     NLTK_AVAILABLE = False
 
 def preprocess_text(text):
-    """Preprocess text to match training data format."""
+    """Preprocess text to match training data format (Colab notebook)."""
     if not isinstance(text, str) or not text.strip():
         return ""
     
-    # Basic cleaning
+    # Basic cleaning - same as Colab
     text = text.lower()
     text = re.sub(r'http\S+|www\S+', '', text)  # Remove URLs
     text = re.sub(r'\S+@\S+', '', text)  # Remove emails
@@ -43,9 +43,9 @@ def preprocess_text(text):
             stop_words = set(stopwords.words('english'))
             
             tokens = word_tokenize(text)
-            tokens = [w for w in tokens if w not in string.punctuation]
-            tokens = [w for w in tokens if w not in stop_words]
-            tokens = [lemmatizer.lemmatize(w) for w in tokens]
+            # Match Colab: lemmatize, remove stopwords, keep words > 2 chars
+            tokens = [lemmatizer.lemmatize(w) for w in tokens 
+                      if w not in stop_words and len(w) > 2]
             
             return ' '.join(tokens)
         except:
@@ -53,7 +53,7 @@ def preprocess_text(text):
     
     # Fallback: simple cleaning without NLTK
     tokens = text.split()
-    tokens = [w for w in tokens if w not in string.punctuation]
+    tokens = [w for w in tokens if len(w) > 2]
     return ' '.join(tokens)
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -583,31 +583,92 @@ st.markdown(f"""
 
 @st.cache_data
 def load_models():
-    """Load trained models"""
+    """Load trained models - exclude utility files like scaler and vectorizer"""
     models = {}
     models_dir = Path("models")
+    # Files that are NOT models (they're utilities)
+    exclude_files = {'scaler', 'tfidf_vectorizer', 'tfidf', 'vectorizer', 'calibrated'}
+    
     if models_dir.exists():
         for model_file in models_dir.glob("*.pkl"):
-            if "calibrated" not in model_file.name:
-                try:
-                    with open(model_file, 'rb') as f:
-                        models[model_file.stem] = pickle.load(f)
-                except:
-                    pass
+            # Skip if filename contains any excluded term
+            if any(excl in model_file.stem.lower() for excl in exclude_files):
+                continue
+            try:
+                with open(model_file, 'rb') as f:
+                    model = pickle.load(f)
+                # Verify it's actually a model (has predict method)
+                if hasattr(model, 'predict'):
+                    models[model_file.stem] = model
+            except:
+                pass
     return models
 
 @st.cache_data
 def load_results():
-    """Load training results"""
-    results_file = Path("models/baseline_results.json")
-    if results_file.exists():
-        with open(results_file) as f:
-            return json.load(f)
+    """Load training results - supports multiple file formats"""
+    # Try multiple result file names
+    result_files = [
+        Path("models/baseline_results.json"),
+        Path("models/results_summary.json"),
+        Path("models/results.json")
+    ]
+    
+    for results_file in result_files:
+        if results_file.exists():
+            with open(results_file) as f:
+                data = json.load(f)
+            
+            # Handle results_summary.json format from Colab
+            if 'baselines' in data or 'hybrid_model' in data:
+                # Convert to dashboard expected format
+                converted = {}
+                
+                # Add baseline models
+                if 'baselines' in data:
+                    for model_name, metrics in data['baselines'].items():
+                        key = model_name.lower().replace(' ', '_')
+                        converted[key] = {
+                            'accuracy': metrics.get('accuracy', metrics.get('f1', 0)),
+                            'precision': metrics.get('precision', metrics.get('f1', 0)),
+                            'recall': metrics.get('recall', metrics.get('f1', 0)),
+                            'f1': metrics.get('f1', 0),
+                            'auc': metrics.get('auc', metrics.get('f1', 0))
+                        }
+                
+                # Add hybrid model
+                if 'hybrid_model' in data:
+                    converted['hybrid_neural_network'] = {
+                        'accuracy': data['hybrid_model'].get('accuracy', 0),
+                        'precision': data['hybrid_model'].get('precision', data['hybrid_model'].get('f1', 0)),
+                        'recall': data['hybrid_model'].get('recall', data['hybrid_model'].get('f1', 0)),
+                        'f1': data['hybrid_model'].get('f1', 0),
+                        'auc': data['hybrid_model'].get('auc', 0)
+                    }
+                
+                return converted
+            
+            # Already in correct format
+            return data
+    
     return None
 
 @st.cache_data
 def load_feature_extractors():
-    """Load feature extractors from latest valid features directory"""
+    """Load feature extractors - prefer models folder (from training), fallback to features folder"""
+    
+    # First try to load from models folder (where trained models save their TF-IDF)
+    tfidf_path = Path("models/tfidf_vectorizer.pkl")
+    if tfidf_path.exists():
+        try:
+            with open(tfidf_path, 'rb') as f:
+                tfidf = pickle.load(f)
+            # Return in expected format
+            return {'tfidf': tfidf, 'scaler': None}
+        except:
+            pass
+    
+    # Fallback to features_* directories
     features_dirs = list(Path(".").glob("features_*"))
     if features_dirs:
         # Sort by name (timestamp) descending, filter to those with pkl file
@@ -714,27 +775,38 @@ def extract_features(text_raw, extractors, headline=""):
         else:
             linguistic_scaled = linguistic
         
-        # Combine TF-IDF (sparse) + linguistic (dense)
-        from scipy.sparse import hstack as sparse_hstack, csr_matrix
-        linguistic_sparse = csr_matrix(linguistic_scaled)
-        features = sparse_hstack([tfidf_features, linguistic_sparse])
-        
-        return features, None
+        # Return ONLY TF-IDF features for baseline models
+        # The baseline models (LR, SVM, RF) were trained on TF-IDF only (5000 features)
+        # Only the Hybrid Neural Network uses all features
+        return tfidf_features, linguistic_scaled
         
     except Exception as e:
         import traceback
         return None, f"{str(e)}\n{traceback.format_exc()}"
 
-def predict(text, model, extractors):
+def predict(text, model, extractors, model_name=""):
     """Make prediction with better error handling"""
     if not text or len(text.strip()) < 10:
         return None, None, "Please enter more text (at least 10 characters)"
     
-    features, error = extract_features(text, extractors)
-    if features is None:
-        return None, None, f"Feature extraction failed: {error}"
+    result = extract_features(text, extractors)
+    
+    # Handle both tuple returns and error returns
+    if isinstance(result, tuple) and len(result) == 2:
+        if isinstance(result[1], str):
+            # Error case: (None, error_string)
+            return None, None, f"Feature extraction failed: {result[1]}"
+        else:
+            # Success case: (tfidf_features, linguistic_features)
+            tfidf_features, linguistic_features = result
+    else:
+        return None, None, f"Feature extraction failed: unexpected return"
     
     try:
+        # Use only TF-IDF features for baseline models (5000 features)
+        # They were trained on TF-IDF only
+        features = tfidf_features
+        
         prediction = model.predict(features)[0]
         
         # Get probability/confidence
@@ -757,9 +829,19 @@ def predict_ensemble(text, models_dict, extractors):
     if not text or len(text.strip()) < 10:
         return None, "Please enter more text (at least 10 characters)"
     
-    features, error = extract_features(text, extractors)
-    if features is None:
-        return None, f"Feature extraction failed: {error}"
+    result = extract_features(text, extractors)
+    
+    # Handle both tuple returns and error returns
+    if isinstance(result, tuple) and len(result) == 2:
+        if isinstance(result[1], str):
+            return None, f"Feature extraction failed: {result[1]}"
+        else:
+            tfidf_features, linguistic_features = result
+    else:
+        return None, f"Feature extraction failed: unexpected return"
+    
+    # Use only TF-IDF features for baseline models
+    features = tfidf_features
     
     results = {}
     for name, model in models_dict.items():
@@ -1077,10 +1159,18 @@ elif page == "📊 Model Analytics":
         metrics_df = metrics_df[['accuracy', 'precision', 'recall', 'f1', 'auc']]
         metrics_df.columns = ['Accuracy', 'Precision', 'Recall', 'F1-Score', 'AUC']
         
+        # Try to use background_gradient if matplotlib is available
+        try:
+            styled_df = metrics_df.style.format("{:.4f}") \
+                .background_gradient(cmap='cool', subset=['Accuracy', 'F1-Score', 'AUC']) \
+                .set_properties(**{'font-family': 'Space Grotesk'})
+        except ImportError:
+            # Fallback without background_gradient if matplotlib is not installed
+            styled_df = metrics_df.style.format("{:.4f}") \
+                .set_properties(**{'font-family': 'Space Grotesk'})
+        
         st.dataframe(
-            metrics_df.style.format("{:.4f}")
-                .background_gradient(cmap='cool', subset=['Accuracy', 'F1-Score', 'AUC'])
-                .set_properties(**{'font-family': 'Space Grotesk'}),
+            styled_df,
             use_container_width=True,
             height=150
         )
@@ -1092,18 +1182,21 @@ elif page == "📊 Model Analytics":
         
         fig = go.Figure()
         
-        colors = ['#00f5ff', '#bf00ff', '#ff00ff'] if is_dark else ['#3b82f6', '#8b5cf6', '#a855f7']
+        colors = ['#00f5ff', '#bf00ff', '#ff00ff', '#00ff88', '#ffaa00'] if is_dark else ['#3b82f6', '#8b5cf6', '#a855f7', '#10b981', '#f59e0b']
         for i, (name, metrics) in enumerate(results.items()):
             values = [metrics.get(c.lower().replace('-', ''), 0) for c in categories]
             values.append(values[0])
+            
+            color_idx = i % len(colors)
+            color = colors[color_idx]
             
             fig.add_trace(go.Scatterpolar(
                 r=values,
                 theta=categories + [categories[0]],
                 fill='toself',
                 name=name.replace('_', ' ').title(),
-                line=dict(color=colors[i % len(colors)], width=2),
-                fillcolor=f'rgba({int(colors[i][1:3], 16)}, {int(colors[i][3:5], 16)}, {int(colors[i][5:7], 16)}, 0.1)'
+                line=dict(color=color, width=2),
+                fillcolor=f'rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.1)'
             ))
         
         fig.update_layout(

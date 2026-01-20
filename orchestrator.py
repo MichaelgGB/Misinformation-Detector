@@ -2,7 +2,7 @@
 Unified Pipeline Orchestrator
 Runs the complete misinformation detection pipeline:
 1. Data Collection (RSS feeds) → Update kenyan_news_master.csv
-2. Combine with fake_news_dataset.csv (full 20K articles)
+2. Prepare training data from Kaggle dataset (45K articles from True.csv + Fake.csv)
 3. Preprocessing (with skip-labeling for pre-labeled data)
 4. Feature Engineering
 5. Model Training
@@ -40,7 +40,7 @@ class PipelineOrchestrator:
         
         # File paths
         self.kenyan_master = self.base_dir / "kenyan_news_master.csv"
-        self.fake_news_dataset = self.base_dir / "fake_news_dataset.csv"
+        self.training_data = self.base_dir / "training_data.csv"  # Combined True.csv + Fake.csv from Kaggle
         self.combined_output = self.base_dir / "combined_training_data.csv"
         self.preprocessed_output = None
         self.features_dir = None
@@ -157,39 +157,35 @@ class PipelineOrchestrator:
             self.log(f"Error updating master: {e}", "ERROR")
     
     def stage_2_combine_datasets(self):
-        """Use fake_news_dataset.csv for training (20K labeled articles)"""
+        """Use training_data.csv (Kaggle True.csv + Fake.csv combined)"""
         self.log("=" * 60)
         self.log("STAGE 2: PREPARE TRAINING DATA")
         self.log("=" * 60)
         
         try:
-            # Check for fake_news_dataset.csv
-            if not self.fake_news_dataset.exists():
-                self.log(f"fake_news_dataset.csv not found at {self.fake_news_dataset}", "ERROR")
+            # Check for training_data.csv (combined Kaggle dataset)
+            if not self.training_data.exists():
+                self.log(f"training_data.csv not found at {self.training_data}", "ERROR")
+                self.log("Please run combine_datasets.py first to create it from True.csv and Fake.csv")
                 return False
             
-            # Load fake news dataset (FULL - all 20K labeled articles)
-            self.log("Loading fake_news_dataset.csv (full labeled dataset)...")
-            fake_df = pd.read_csv(self.fake_news_dataset, encoding='utf-8')
-            self.log(f"Training dataset: {len(fake_df)} articles")
+            # Load Kaggle training data (45K labeled articles)
+            self.log("Loading training_data.csv (Kaggle True+Fake combined)...")
+            kaggle_df = pd.read_csv(self.training_data, encoding='utf-8')
+            self.log(f"Training dataset: {len(kaggle_df)} articles")
             
             # Show label distribution
-            if 'label' in fake_df.columns:
-                label_counts = fake_df['label'].value_counts()
+            if 'label' in kaggle_df.columns:
+                label_counts = kaggle_df['label'].value_counts()
                 self.log(f"Label distribution: {dict(label_counts)}")
             
-            # Convert string labels to numeric (fake=1, real=0)
-            if fake_df['label'].dtype == 'object':
-                fake_df['label_numeric'] = fake_df['label'].map({'fake': 1, 'real': 0, 'Fake': 1, 'Real': 0})
-            else:
-                fake_df['label_numeric'] = fake_df['label']
-            
-            # Standardize columns for training
+            # Labels are already numeric: 0=real, 1=fake
+            # Use columns directly from training_data.csv (already properly formatted)
             training_data = pd.DataFrame({
-                'headline': fake_df['title'] if 'title' in fake_df.columns else fake_df.get('headline', ''),
-                'content_body': fake_df['text'] if 'text' in fake_df.columns else fake_df.get('content_body', ''),
-                'source_name': fake_df['source'] if 'source' in fake_df.columns else fake_df.get('source_name', 'Unknown'),
-                'label': fake_df['label_numeric']  # 0=real, 1=fake
+                'headline': kaggle_df['headline'],
+                'content_body': kaggle_df['content_body'],
+                'source_name': kaggle_df['source'] if 'source' in kaggle_df.columns else 'Unknown',
+                'label': kaggle_df['label']  # 0=real, 1=fake
             })
             
             # Clean data

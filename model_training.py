@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split, cross_val_score, StratifiedKFold
 from sklearn.linear_model import LogisticRegression
-from sklearn.svm import SVC
+from sklearn.svm import LinearSVC
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (classification_report, confusion_matrix, 
                             accuracy_score, precision_recall_fscore_support,
@@ -45,13 +45,12 @@ class BaselineModels:
                 class_weight='balanced'
             ),
             
-            'svm': SVC(
-                kernel='rbf',
+            'svm': LinearSVC(
                 C=1.0,
-                gamma='scale',
-                probability=True,
+                max_iter=2000,
                 random_state=self.random_state,
-                class_weight='balanced'
+                class_weight='balanced',
+                dual=True
             ),
             
             'random_forest': RandomForestClassifier(
@@ -69,21 +68,36 @@ class BaselineModels:
     
     def train_model(self, model_name, X_train, y_train, X_val, y_val):
         """Train a single model."""
+        import time
         
         logger.info(f"\n{'='*70}")
-        logger.info(f"Training: {model_name.upper()}")
+        logger.info(f"🚀 Training: {model_name.upper()}")
+        logger.info(f"   Train samples: {len(y_train):,} | Val samples: {len(y_val):,}")
+        logger.info(f"   Features: {X_train.shape[1]:,}")
         logger.info(f"{'='*70}")
         
         model = self.models[model_name]
         
         # Train
-        logger.info("Training...")
+        logger.info("⏳ Training in progress...")
+        start_time = time.time()
         model.fit(X_train, y_train)
+        train_time = time.time() - start_time
+        logger.info(f"✅ Training done ({train_time:.1f}s)")
         
         # Evaluate on validation set
-        logger.info("Evaluating...")
+        logger.info("📈 Evaluating...")
         y_pred = model.predict(X_val)
-        y_proba = model.predict_proba(X_val)[:, 1]
+        
+        # Handle models without predict_proba (like LinearSVC)
+        if hasattr(model, 'predict_proba'):
+            y_proba = model.predict_proba(X_val)[:, 1]
+        elif hasattr(model, 'decision_function'):
+            # Use decision function and convert to pseudo-probabilities
+            y_scores = model.decision_function(X_val)
+            y_proba = 1 / (1 + np.exp(-y_scores))  # Sigmoid
+        else:
+            y_proba = y_pred.astype(float)
         
         # Metrics
         accuracy = accuracy_score(y_val, y_pred)
@@ -133,11 +147,21 @@ class BaselineModels:
         
         # Get list of model names before iteration to avoid RuntimeError
         model_names = list(self.models.keys())
+        total_models = len(model_names)
         
-        for model_name in model_names:
+        import time
+        training_start = time.time()
+        
+        for idx, model_name in enumerate(model_names, 1):
+            logger.info(f"\n📊 Progress: Training model {idx}/{total_models}")
+            model_start = time.time()
+            
             model, results = self.train_model(
                 model_name, X_train, y_train, X_val, y_val
             )
+            
+            model_time = time.time() - model_start
+            logger.info(f"⏱️  {model_name} completed in {model_time:.1f} seconds")
             
             # Calibrate probabilities for better confidence scores
             if calibrate:
@@ -148,6 +172,9 @@ class BaselineModels:
                     self.models[f'{model_name}_calibrated'] = calibrated
                 except:
                     logger.warning("Calibration failed - skipping")
+        
+        total_time = time.time() - training_start
+        logger.info(f"\n✅ All {total_models} models trained in {total_time:.1f} seconds ({total_time/60:.1f} min)")
         
         # Summary
         logger.info(f"\n{'='*70}")
